@@ -304,7 +304,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.13.0";
+const VERSAO = "3.13.1";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -2597,7 +2597,7 @@ function modalItemCompras(ref){
    RANKING DE RENTABILIDADE · CURVA ABC
    Vendas reais do período (comandas fechadas) × custo das fichas técnicas.
    ====================================================================== */
-const novoPerRK = () => { const m = new Date().getMonth(); return {ano:new Date().getFullYear(), per:{tipo:'mes', mes:m, tri:Math.floor(m / 3), sem:Math.floor(m / 6), de:0, ate:m}, base:'fat', todos:false, cat:'', chave:'', dados:null, carregando:false, erro:''}; };
+const novoPerRK = () => { const m = new Date().getMonth(); return {ano:new Date().getFullYear(), per:{tipo:'mes', mes:m, tri:Math.floor(m / 3), sem:Math.floor(m / 6), de:0, ate:m}, base:'fat', todos:true, cat:'', grafTodos:false, ord:{k:'cmv', d:-1}, chave:'', dados:null, carregando:false, erro:''}; };
 const RKF = novoPerRK();
 async function rkCarregar(){
   const [ini, fim] = faixaDatas(RKF); const k = ini + '|' + fim; if (RKF.carregando || RKF.chave === k) return;
@@ -2628,7 +2628,7 @@ R.ranking = () => {
     <div>${lbl('Ano')}<select class="inp" id="rkAno">${[...ys].sort().map(y => `<option ${y === F.ano ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
     ${periodoUI(F.per).replace(/data-a="dPer"/g, 'data-a="rkPer"').replace('id="dDe"', 'id="rkDe"').replace('id="dAte"', 'id="rkAte"').replace('id="dIdx"', 'id="rkIdx"')}
     <div>${lbl('Curva ABC por')}<div class="row" style="gap:6px"><button class="btn sm ${F.base === 'fat' ? 'dark' : ''}" data-a="rkBase" data-id="fat">Faturamento</button><button class="btn sm ${F.base === 'mar' ? 'dark' : ''}" data-a="rkBase" data-id="mar">Margem bruta</button></div></div>
-    <label class="row small" style="gap:6px;align-self:center"><input type="checkbox" id="rkTodos" ${F.todos ? 'checked' : ''} style="accent-color:var(--red)"> Incluir pratos sem venda no período</label></div>
+    <label class="row small" style="gap:6px;align-self:center"><input type="checkbox" id="rkTodos" ${F.todos ? 'checked' : ''} style="accent-color:var(--red)"> Mostrar também os pratos sem venda no período</label></div>
     <div class="small muted" style="margin-top:8px">${esc(rotuloPer(F.per, F.ano))} · vendas fechadas no caixa × custo atual das fichas técnicas e custos de compra (sem adicionais, serviço e entrega)</div></div>`;
   if (F.carregando || F.dados === null) return filtros + `<div class="card pad"><div class="empty">Carregando as vendas do período…</div></div>`;
   const {l, meta} = rkLinhas(); const vend = l.filter(x => x.q > 0);
@@ -2637,15 +2637,21 @@ R.ranking = () => {
   const acima = l.filter(x => x.acima), fatAcima = r2(acima.reduce((s, x) => s + x.fat, 0));
   const prior = acima.filter(x => x.abc === 'A').sort((a, b) => b.fat - a.fat);
   const cats = [...new Set(l.map(x => x.cat).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  let rk = l.filter(x => !x.semCusto && (F.todos || x.q > 0)); if (F.cat) rk = rk.filter(x => x.cat === F.cat); rk.sort((a, b) => b.cmv - a.cmv);
+  let rk = l.filter(x => !x.semCusto && (F.todos || x.q > 0)); if (F.cat) rk = rk.filter(x => x.cat === F.cat);
+  const ok = F.ord.k, od = F.ord.d, abcN = c => ({A:1, B:2, C:3})[c] || 4;
+  rk.sort((a, b) => { const va = ok === 'nome' ? a.nome : ok === 'abc' ? abcN(a.abc) : ok === 'sug' ? (a.acima ? a.sug : 0) : (+a[ok] || 0), vb = ok === 'nome' ? b.nome : ok === 'abc' ? abcN(b.abc) : ok === 'sug' ? (b.acima ? b.sug : 0) : (+b[ok] || 0);
+    const r = typeof va === 'string' ? va.localeCompare(vb, 'pt-BR') : va - vb; return (r || (b.cmv - a.cmv)) * (r ? od : 1); });
+  const th = (k, t, r) => `<th class="${r ? 'r' : ''}" data-a="rkOrd" data-id="${k}" style="cursor:pointer;user-select:none;white-space:nowrap${ok === k ? ';color:var(--ink)' : ''}" title="Clique para ordenar">${t} ${ok === k ? (od < 0 ? '▼' : '▲') : '<span style="opacity:.35">⇅</span>'}</th>`;
   const semCusto = l.filter(x => x.semCusto && x.q > 0);
   const chipABC = c => c === 'A' ? '<span class="chip" style="background:#1F6F43;color:#fff">A</span>' : c === 'B' ? '<span class="chip" style="background:#E9B949;color:#3B2A00">B</span>' : c === 'C' ? '<span class="chip neu">C</span>' : '<span class="chip neu">—</span>';
-  const top = rk.slice(0, 15); const maxC = Math.max(meta * 1.6, ...top.map(x => x.cmv), 0.01);
-  const barras = top.map(x => `<div style="display:grid;grid-template-columns:minmax(120px,240px) 1fr 64px;gap:10px;align-items:center;margin:5px 0">
-      <div class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(x.nome)}"><b>${esc(x.nome)}</b></div>
+  const pool = S.produtos.filter(p => p.ativo !== false).map(p => { const v = l.find(x => x.p && x.p.id === p.id); if (v) return v; const c = +custoProduto(p).custo || 0, pr = +p.preco || 0; return {p, nome:p.nome, cat:p.categoria || '', q:0, custo:c, preco:pr, cmv:pr && c ? c / pr : 0, acima:c > 0 && pr > 0 && c / pr > meta, abc:'—', semCusto:!c}; }).filter(x => !x.semCusto && x.cmv > 0 && (!F.cat || x.cat === F.cat)).sort((a, b) => b.cmv - a.cmv);
+  const top = F.grafTodos ? pool : pool.slice(0, 15); const maxC = Math.max(meta * 1.6, ...top.map(x => x.cmv), 0.01);
+  const barras = top.map((x, k) => `<div style="display:grid;grid-template-columns:28px minmax(160px,320px) 1fr 70px 46px;gap:10px;align-items:center;margin:6px 0">
+      <div class="small muted num" style="text-align:right">${k + 1}º</div>
+      <div class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(x.nome)}"><b>${esc(x.nome)}</b> <span class="muted">· ${esc(x.cat)}</span>${x.q ? '' : ' <span class="muted">(sem venda)</span>'}</div>
       <div style="position:relative;height:18px;background:var(--surface-2);border-radius:4px"><div style="position:absolute;inset:0 auto 0 0;width:${Math.min(100, x.cmv / maxC * 100)}%;background:${x.acima ? 'var(--red)' : 'var(--ok)'};border-radius:4px"></div>
         <div title="Meta ${n2(meta * 100)}%" style="position:absolute;top:-3px;bottom:-3px;left:${meta / maxC * 100}%;border-left:2px dashed #2A2624"></div></div>
-      <div class="num small" style="text-align:right;font-weight:700;color:${x.acima ? 'var(--red)' : 'var(--ok)'}">${n2(x.cmv * 100)}%</div></div>`).join('');
+      <div class="num small" style="text-align:right;font-weight:700;color:${x.acima ? 'var(--red)' : 'var(--ok)'}">${n2(x.cmv * 100)}%</div><div>${chipABC(x.abc)}</div></div>`).join('');
   return filtros + `
   ${F.erro ? `<div class="card pad" style="margin-bottom:12px;background:#FDE2E1">Não foi possível carregar as vendas: ${esc(F.erro)}</div>` : ''}
   <div class="kpis" style="margin-bottom:14px">
@@ -2655,16 +2661,18 @@ R.ranking = () => {
     <div class="card kpi"><small>Pratos acima da meta</small><b class="num" style="${acima.length ? 'color:var(--red)' : ''}">${acima.length}</b><span class="small muted">${fat ? n2(fatAcima / fat * 100) + '% do faturamento' : ''}</span></div></div>
   ${prior.length ? `<div class="card pad" style="margin-bottom:14px;border-left:5px solid var(--red)"><b>Atacar primeiro: curva A com CMV acima da meta</b><div class="small muted" style="margin:2px 0 8px">Vendem muito e deixam pouca margem. Ajustar preço, gramagem ou fornecedor destes itens é o que mais melhora o resultado.</div>
     <div class="row" style="gap:8px;flex-wrap:wrap">${prior.map(x => `<span class="chip err" style="font-size:13px">${esc(x.nome)} · CMV ${n2(x.cmv * 100)}% · sugerido ${brl(x.sug)}</span>`).join('')}</div></div>` : ''}
+  <div class="card pad" style="margin-bottom:14px"><div class="row" style="align-items:flex-start"><div style="flex:1"><h3 style="margin:0 0 4px;font-size:17px">Maiores CMV (menor rentabilidade)${F.cat ? ' · ' + esc(F.cat) : ''}</h3><div class="small muted" style="margin-bottom:8px">${F.grafTodos ? `Todos os ${pool.length} pratos com custo` : `Os ${top.length} piores de ${pool.length} pratos com custo`} · inclui pratos sem venda no período · linha tracejada = meta de ${n2(meta * 100)}%</div></div>
+    ${pool.length > 15 ? `<button class="btn sm no-print" data-a="rkGraf">${F.grafTodos ? 'Mostrar só os 15 piores' : `Ver todos (${pool.length})`}</button>` : ''}</div>${barras || '<div class="empty">Nenhum prato com custo cadastrado.</div>'}</div>
   <div class="grid2" style="gap:14px;align-items:start;margin-bottom:14px">
-    <div class="card pad"><h3 style="margin:0 0 4px;font-size:17px">Maiores CMV (menor rentabilidade)</h3><div class="small muted" style="margin-bottom:8px">Os 15 piores · linha tracejada = meta de ${n2(meta * 100)}%</div>${barras || '<div class="empty">Sem pratos com custo e venda no período.</div>'}</div>
     <div class="card pad"><h3 style="margin:0 0 8px;font-size:17px">Curva ABC por ${F.base === 'mar' ? 'margem bruta' : 'faturamento'}</h3>
       ${['A', 'B', 'C'].map(c => { const g = l.filter(x => x.abc === c); const v = g.reduce((s, x) => s + (F.base === 'mar' ? Math.max(0, x.mTot) : x.fat), 0); const tt = l.reduce((s, x) => s + (F.base === 'mar' ? Math.max(0, x.mTot) : x.fat), 0); const ac = g.filter(x => x.acima).length;
         return `<div style="display:grid;grid-template-columns:40px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)">${chipABC(c)}<div><b>${g.length} prato(s)</b> · ${tt ? n2(v / tt * 100) : '0,00'}% ${F.base === 'mar' ? 'da margem' : 'do faturamento'}<div class="small muted">${c === 'A' ? 'Os que sustentam a casa (até 80%)' : c === 'B' ? 'Intermediários (80% a 95%)' : 'Pouca participação (últimos 5%)'}</div></div><div class="small" style="text-align:right;${ac ? 'color:var(--red);font-weight:700' : 'color:var(--muted)'}">${ac} acima da meta</div></div>`; }).join('')}
-      ${semCusto.length ? `<p class="small muted" style="margin:10px 0 0">${semCusto.length} prato(s) vendido(s) sem custo cadastrado ficam fora do ranking: ${esc(semCusto.slice(0, 6).map(x => x.nome).join(', '))}${semCusto.length > 6 ? '…' : ''}</p>` : ''}</div></div>
-  <div class="sec-h"><h2>Ranking por CMV (do pior para o melhor)</h2></div>
+      </div>
+    <div class="card pad"><h3 style="margin:0 0 8px;font-size:17px">Vendidos sem custo cadastrado</h3>${semCusto.length ? `<div class="small muted" style="margin-bottom:8px">${semCusto.length} prato(s) ficam fora do ranking até ter ficha técnica ou custo de compra.</div><div class="row" style="gap:6px;flex-wrap:wrap">${semCusto.sort((a, b) => b.fat - a.fat).map(x => `<span class="chip neu" style="font-size:13px">${esc(x.nome)} · ${brl(x.fat)}</span>`).join('')}</div>` : '<div class="small muted">Todos os pratos vendidos têm custo. 👍</div>'}</div></div>
+  <div class="sec-h"><h2>Ranking ${ok === 'cmv' && od < 0 ? 'por CMV (do pior para o melhor)' : 'de rentabilidade'}</h2><span class="sp"></span><span class="small muted no-print">Clique no título de uma coluna para ordenar</span></div>
   <div class="row no-print" style="gap:8px;margin:-4px 0 10px;flex-wrap:wrap"><button class="btn sm ${!F.cat ? 'dark' : ''}" data-a="rkCat" data-id="">Todas</button>${cats.map(c => `<button class="btn sm ${F.cat === c ? 'dark' : ''}" data-a="rkCat" data-id="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-  <div class="card tw fixo">${rk.length ? `<table class="t cmvt"><thead><tr><th class="r">#</th><th>Prato</th><th>ABC</th><th class="r">Qtde</th><th class="r">Faturamento</th><th class="r">Preço médio</th><th class="r">Custo un.</th><th class="r">CMV</th><th class="r">Margem un.</th><th class="r">Margem total</th><th class="r">Preço p/ meta</th></tr></thead><tbody>
-    ${rk.map((x, k) => `<tr><td class="r num muted">${k + 1}</td><td style="min-width:200px"><b>${esc(x.nome)}</b><div class="small muted">${esc(x.cat)}</div></td><td>${chipABC(x.abc)}</td><td class="r num">${x.q || '—'}</td><td class="r num">${x.fat ? brl(x.fat) : '—'}</td><td class="r num">${brl(x.preco)}</td><td class="r num">${brl(x.custo)}</td>
+  <div class="card tw fixo">${rk.length ? `<table class="t cmvt"><thead><tr><th class="r">#</th>${th('nome', 'Prato')}${th('abc', 'ABC')}${th('q', 'Qtde', 1)}${th('fat', 'Faturamento', 1)}${th('preco', 'Preço médio', 1)}${th('custo', 'Custo un.', 1)}${th('cmv', 'CMV', 1)}${th('mUn', 'Margem un.', 1)}${th('mTot', 'Margem total', 1)}${th('sug', 'Preço p/ meta', 1)}</tr></thead><tbody>
+    ${rk.map((x, k) => `<tr><td class="r num muted">${k + 1}</td><td style="min-width:200px"><b>${esc(x.nome)}</b><div class="small muted">${esc(x.cat)}${x.q ? '' : ' · <span style="color:#7A5600">sem venda no período</span>'}</div></td><td>${chipABC(x.abc)}</td><td class="r num">${x.q || '—'}</td><td class="r num">${x.fat ? brl(x.fat) : '—'}</td><td class="r num">${brl(x.preco)}</td><td class="r num">${brl(x.custo)}</td>
       <td class="r num"><span class="cmvp ${x.acima ? 'err' : 'ok'}">${n2(x.cmv * 100)}%</span></td><td class="r num">${brl(x.mUn)}</td><td class="r num" style="${x.mTot < 0 ? 'color:var(--red)' : ''}">${x.q ? brl(x.mTot) : '—'}</td><td class="r num">${x.acima ? `<b>${brl(x.sug)}</b>` : '<span class="muted">ok</span>'}</td></tr>`).join('')}</tbody></table>`
     : '<div class="empty"><b>Nenhum prato para mostrar</b>Feche vendas no caixa ou marque “Incluir pratos sem venda no período” para ver o ranking pelo cardápio.</div>'}</div>`;
 };
@@ -2773,7 +2781,7 @@ const ACOES = {
   fxVis: v => { FXF.vis = v; if (v === 'diario' && FXF.per.tipo === 'mes') FXF.mes = FXF.per.mes; render(); }, fxPer: t => { FXF.per.tipo = t; render(); }, fxPrev: v => { FXF.prev = v === '1'; render(); },
   fxTog: k => { if (FXF.abertos[k]) delete FXF.abertos[k]; else FXF.abertos[k] = 1; render(); }, fxTudo: () => { FXF.abertos = Object.keys(FXF.abertos).length ? {} : Object.fromEntries(['R', 'P'].flatMap(t => [...ORDEM_SEC, '_sem'].map(s => [t + s, 1]))); render(); },
   fxDrill: r => fxDrill(r), fxDia: r => fxDia(r),
-  dReg: r => { DREF.reg = r; render(); }, dPer: t => { DREF.per.tipo = t; render(); }, lPer: t => { LF().per.tipo = t; render(); }, rcPer: t => { RCF.per.tipo = t; render(); }, rkPer: t => { RKF.per.tipo = t; render(); }, rkBase: b => { RKF.base = b; render(); }, rkCat: c => { RKF.cat = c; render(); }, rcCat: c => { RCF.cat = RCF.cat === c && c ? '' : c; render(); }, rcItem: r => modalItemCompras(r), dreDrill: r => dreDrill(r),
+  dReg: r => { DREF.reg = r; render(); }, dPer: t => { DREF.per.tipo = t; render(); }, lPer: t => { LF().per.tipo = t; render(); }, rcPer: t => { RCF.per.tipo = t; render(); }, rkPer: t => { RKF.per.tipo = t; render(); }, rkBase: b => { RKF.base = b; render(); }, rkCat: c => { RKF.cat = c; render(); }, rkGraf: () => { RKF.grafTodos = !RKF.grafTodos; render(); }, rkOrd: k => { RKF.ord = RKF.ord.k === k ? {k, d:-RKF.ord.d} : {k, d:k === 'nome' || k === 'abc' ? 1 : -1}; render(); }, rcCat: c => { RCF.cat = RCF.cat === c && c ? '' : c; render(); }, rcItem: r => modalItemCompras(r), dreDrill: r => dreDrill(r),
   novoGrupo: sec => { const n = prompt('Nome do novo grupo em ' + SECOES[sec].nome + ':'); if (n && n.trim()) salvarPlano(g => g.push({id:'g' + uid(), secao:sec, nome:n.trim(), contas:[]}), 'Grupo criado'); },
   renGrupo: id => { const g0 = PLANO().find(g => g.id === id); const n = prompt('Novo nome do grupo:', g0.nome); if (n && n.trim()) salvarPlano(g => g.find(x => x.id === id).nome = n.trim(), 'Grupo renomeado'); },
   novaConta: gid => { const n = prompt('Nome da nova conta:'); if (n && n.trim()) salvarPlano(g => g.find(x => x.id === gid).contas.push({id:'c' + uid(), nome:n.trim(), ativo:true}), 'Conta criada'); },
