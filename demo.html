@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.16.1";
+const VERSAO = "3.16.2";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1358,7 +1358,7 @@ function telaLanc(tipo){
   <div class="card tw">${l.length ? `<table class="t"><thead><tr><th>Vencimento</th><th>Descrição</th><th>Conta do plano</th><th>Situação</th><th class="r">Valor</th><th></th></tr></thead><tbody>${l.map(x => `<tr><td class="num">${dataBR(x.vencimento)}</td><td><b>${esc(x.desc || '')}</b><div class="small muted">${esc([x.pessoa, x.doc ? 'Doc. ' + x.doc : '', x.parcela ? 'Parcela ' + x.parcela : '', x.origem === 'venda' ? (x.qtdVendas || 0) + ' venda(s)' : ''].filter(Boolean).join(' · '))}</div></td>
     <td class="small">${x.origem === 'venda' ? 'Vendas (rateado)' : esc(nomeConta(x.conta))}<div class="muted">${esc(x.forma || '')}${x.contaBanco ? ' · ' + esc(bancoNome(x.contaBanco)) : ''}</div></td><td>${chip(x)}</td>
     <td class="r num"><b>${brl(x.valor)}</b>${x.tipo === 'R' && (+x.taxa) ? `<div class="small muted">taxa ${brl(taxaLanc(x))}</div>` : ''}${x.status === 'pago' && Math.abs(liquidoLanc(x) - x.valor) > 0.004 ? `<div class="small muted">${P ? 'pago' : 'líquido'} ${brl(liquidoLanc(x))}</div>` : ''}</td>
-    <td class="r" style="white-space:nowrap">${x.status === 'pago' ? `<button class="btn sm" data-a="estornar" data-id="${x.id}">Estornar</button>` : `<button class="btn sm dark" data-a="baixar" data-id="${x.id}">${P ? 'Pagar' : 'Receber'}</button>`} ${x.origem === 'venda' ? `<button class="btn sm" data-a="prodDia" data-id="${x.competencia}">Produtos</button>` : `<button class="btn sm" data-a="editLanc" data-id="${x.id}">Editar</button>`}</td></tr>`).join('')}</tbody></table>` : `<div class="empty"><b>Nenhum lançamento nesta seleção</b>${P ? 'Lance as contas e compras do restaurante (fornecedores, aluguel, folha…).' : 'Feche uma mesa para ver a venda entrar aqui.'}</div>`}</div>`;
+    <td class="r" style="white-space:nowrap">${x.status === 'pago' ? `<button class="btn sm" data-a="estornar" data-id="${x.id}">Estornar</button>` : `<button class="btn sm dark" data-a="baixar" data-id="${x.id}">${P ? 'Pagar' : 'Receber'}</button>`} ${x.origem === 'venda' ? `<button class="btn sm" data-a="prodDia" data-id="${x.competencia}">Produtos</button>${U.perfil === 'admin' ? ` <button class="btn sm ghost danger" data-a="delVendaLote" data-id="${x.id}" title="Excluir este lançamento de vendas">Excluir</button>` : ''}` : `<button class="btn sm" data-a="editLanc" data-id="${x.id}">Editar</button>`}</td></tr>`).join('')}</tbody></table>` : `<div class="empty"><b>Nenhum lançamento nesta seleção</b>${P ? 'Lance as contas e compras do restaurante (fornecedores, aluguel, folha…).' : 'Feche uma mesa para ver a venda entrar aqui.'}</div>`}</div>`;
 }
 R.pagar = () => telaLanc('P');
 R.receber = () => telaLanc('R');
@@ -1676,6 +1676,11 @@ R.dre = () => {
   ${'' && temDados ? `<div class="kpis mt">${[['Receita bruta', soma(rec)], ['CMV', soma(cmv)], ['Despesas operacionais', soma(dop)], ['Lucro líquido', soma(ll)]].map(([t, v]) => `<div class="card kpi"><small>${t} · ${esc(rotuloPer(F.per, ano))}</small><b class="num" style="${v < 0 ? 'color:var(--red)' : ''}">${brl(v)}</b><span class="small muted">${t === 'Receita bruta' ? '' : pct(v, soma(rec)) + ' da receita bruta'}</span></div>`).join('')}</div>` : ''}`;
 };
 let DRE_ROWS = [];
+async function excluirVendaLote(id){
+  const x = S.lancamentos.find(k => k.id === id); if (!x) return;
+  if (!confirm(`Excluir o lançamento "${x.desc || 'Vendas'}" de ${brl(+x.valor || 0)}?\n\nEle sai do Contas a receber, da DRE e do fluxo de caixa. As vendas (mesas/tele) continuam no relatório Vendas do período.\n\nUse para tirar vendas de teste ou lançamentos duplicados. Esta ação não pode ser desfeita.`)) return;
+  await gravar([{op:'del', col:'lancamentos', id}], 'Lançamento de vendas excluído');
+}
 function dreDrill(ref){
   const [ri, mi] = ref.split(':'); const row = DRE_ROWS[+ri]; if (!row || !DRE_DET) return; const [m0, m1] = faixa(DREF.per);
   const meses = mi === 'T' ? Array.from({length:m1 - m0 + 1}, (_, k) => m0 + k) : [+mi]; const its = [];
@@ -2844,7 +2849,7 @@ const ACOES = {
   reabrir: async () => { const c = cmdAtual(); if (c) await gravar([{op:'update', col:'comandas', id:c.id, data:{status:'aberta'}}], 'Comanda reaberta'); },
   etapa: async e => { const c = cmdAtual(); if (c) await gravar([{op:'update', col:'comandas', id:c.id, data:{etapa:e, ['etapa_' + e]:agora()}}]); },
   reimpTele: async () => { const c = cmdAtual(); if (c) await gravar([job('tele', 'tele', REF(c), tkTele(c, ativos(c.id), true))], 'Pedido reimpresso'); },
-  editServ: () => modalServ(),
+  editServ: () => modalServ(), delVendaLote: id => excluirVendaLote(id),
   editTele: () => { const c = cmdAtual(); if (c) modalNovaTele(c.tipo, true); },
   novaTele: t => modalNovaTele(t),
   novoCli: () => modalCliente(null), editCli: id => modalCliente(id), exclCli: id => excluirCliente(id),
