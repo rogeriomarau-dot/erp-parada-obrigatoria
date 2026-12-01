@@ -305,7 +305,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.15.3";
+const VERSAO = "3.15.4";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1646,13 +1646,12 @@ R.dre = () => {
     ${linha('(=) LUCRO BRUTO (MARGEM DE CONTRIBUIÇÃO)', lb, 'res')}
     ${linha('(−) ' + SECOES.desp_op.nome, dop, 'sec', 'desp_op', secIds('desp_op'))}${det('desp_op')}
     ${linha('(=) RESULTADO OPERACIONAL (EBITDA)', ro, 'res')}
-    ${linha('(+) ' + SECOES.fin_rec.nome, frec, 'sec', 'fin_rec', secIds('fin_rec'))}${det('fin_rec')}
-    ${linha('(−) ' + SECOES.fin_desp.nome, fdes, 'sec', 'fin_desp', secIds('fin_desp'))}${det('fin_desp')}
-    ${linha('(=) LUCRO ANTES DO IR', lair, 'res')}
-    ${linha('(−) ' + SECOES.ir.nome, ir, 'sec', 'ir', secIds('ir'))}${det('ir')}
+    ${temSec('fin_rec') ? linha('(+) ' + SECOES.fin_rec.nome, frec, 'sec', 'fin_rec', secIds('fin_rec')) + det('fin_rec') : ''}
+    ${temSec('fin_desp') ? linha('(−) ' + SECOES.fin_desp.nome, fdes, 'sec', 'fin_desp', secIds('fin_desp')) + det('fin_desp') : ''}
+    ${temSec('ir') ? linha('(=) LUCRO ANTES DO IR', lair, 'res') + linha('(−) ' + SECOES.ir.nome, ir, 'sec', 'ir', secIds('ir')) + det('ir') : ''}
     ${linha('(=) LUCRO LÍQUIDO', ll, 'res big')}
-    ${linha('(±) ' + SECOES.nao_op.nome, nop, 'sec', 'nao_op', secIds('nao_op'))}${det('nao_op')}
-    ${linha('(−) ' + SECOES.distrib.nome, dis, 'sec', 'distrib', secIds('distrib'))}${det('distrib')}
+    ${temSec('nao_op') ? linha('(±) ' + SECOES.nao_op.nome, nop, 'sec', 'nao_op', secIds('nao_op')) + det('nao_op') : ''}
+    ${temSec('distrib') ? linha('(−) ' + SECOES.distrib.nome, dis, 'sec', 'distrib', secIds('distrib')) + det('distrib') : ''}
     ${linha('(=) RESULTADO APÓS DISTRIBUIÇÃO', rf, 'res')}
   </tbody></table></div>
   <p class="small muted no-print">Clique em qualquer valor para ver os lançamentos que formam esse número. ${caixa ? 'Regime de caixa: só entram contas pagas ou recebidas, no mês da baixa (cartões pelo dia em que caíram no banco).' : 'Regime de competência: cada lançamento entra no mês da competência (vendas no dia do fechamento, compras na data de emissão da nota).'}</p>
@@ -1770,15 +1769,17 @@ R.plano = () => {
   ${antigo ? `<div class="card pad" style="margin-bottom:14px;background:var(--yel-soft);border-color:#F2D27A"><b>O plano está no modelo antigo.</b> No novo modelo o CMV tem só duas contas (<b>Insumos</b> e <b>Bebidas</b>) e todas as despesas da empresa ficam no grupo <b>Despesas operacionais</b>, cada uma marcada como fixa ou variável. Os lançamentos já feitos são levados para as contas novas.<div class="mt"><button class="btn yel" data-a="reorgPlano">Reorganizar no novo modelo</button></div></div>` : ''}
   <p class="small muted" style="margin:-4px 0 12px">A DRE segue exatamente esta ordem de blocos, grupos e contas. <b>Despesas variáveis</b> = deduções da receita (impostos, taxas de cartão, motoboy). CMV = <b>Insumos</b>, <b>Bebidas</b> e <b>Embalagens</b>. Receita − despesas variáveis − CMV = <b>Lucro bruto (margem de contribuição)</b>. Todas as despesas operacionais (luz, água, gás, aluguel, salários…) vêm depois e formam o <b>Resultado operacional (EBITDA)</b>. Contas desativadas somem dos lançamentos novos; o histórico continua.</p>
   <div class="card pad" style="margin:-2px 0 12px;box-shadow:none"><b>Classificação de cada conta</b> <span class="small muted">(coluna ao lado do nome)</span><div class="small" style="margin-top:4px"><span class="chip" style="background:#FFF4D6;color:#7A5600">Variáveis</span> Custo variável (CMV), Despesa variável e Impostos sobre vendas: acompanham as vendas e entram na <b>margem de contribuição</b>. <span class="chip" style="background:#E8F1FB;color:#1D4E89">Fixas</span> Despesa fixa e Despesa financeira: existem mesmo sem vender e formam o <b>ponto de equilíbrio</b>. A classificação não muda a ordem da DRE, que continua igual a este plano.</div></div>
-  ${ORDEM_SEC.map(s => `<div class="card mt tw" data-gsec="${s}"><div class="pad row" style="padding-bottom:6px"><h3 style="font-size:18px;flex:1">${SECOES[s].nome}</h3><span class="small muted no-print" style="margin-right:8px">${G2.some(g => g.secao === s) ? 'arraste os grupos pela alça ⠿ para mudar a ordem' : 'solte um grupo aqui'}</span><button class="btn sm" data-a="novoGrupo" data-id="${s}">+ Grupo</button></div>
+  ${ORDEM_SEC.map(s => `<div class="card mt tw" data-gsec="${s}"><div class="pad row" style="padding-bottom:6px"><h3 style="font-size:18px;flex:1">${SECOES[s].nome}</h3><span class="small muted no-print" style="margin-right:8px">${G2.some(g => g.secao === s) ? 'arraste os grupos pela alça ⠿ para mudar a ordem' : '<b>bloco sem grupos: não aparece na DRE</b> · use + Grupo para voltar a usar'}</span><button class="btn sm" data-a="novoGrupo" data-id="${s}">+ Grupo</button></div>
     <table class="t"><tbody>${G2.filter(g => g.secao === s).map(g => { const nF = g.contas.filter(c => c.ativo !== false && TRAT_CL[classeConta(c.id)] === 'F').length, nV = g.contas.filter(c => c.ativo !== false && TRAT_CL[classeConta(c.id)] === 'V').length;
       const gs = G2.filter(x => x.secao === s), gi = gs.indexOf(g), fixoG = grupoPreso(g);
       return `<tr class="cat" draggable="true" data-gdrag="${g.id}" style="cursor:grab"><td colspan="2"><span class="no-print" title="Arraste para mudar a ordem ou o bloco" style="cursor:grab;color:var(--muted);margin-right:6px;font-size:16px">⠿</span>${esc(g.nome)}${SEC_CLASSIF.includes(s) && g.contas.length ? ` <span class="small muted" style="font-family:var(--f-b);font-weight:500">· ${nV} variáve${nV === 1 ? 'l' : 'is'} · ${nF} fixa${nF === 1 ? '' : 's'}</span>` : ''}</td><td class="r" colspan="2" style="white-space:normal"><button class="btn sm ghost" data-a="gSobe" data-id="${g.id}" title="Subir o grupo" ${gi <= 0 ? 'disabled' : ''}>▲</button><button class="btn sm ghost" data-a="gDesce" data-id="${g.id}" title="Descer o grupo" ${gi >= gs.length - 1 ? 'disabled' : ''}>▼</button>
         <button class="btn sm no-print" data-a="gMover" data-id="${g.id}" title="Escolher para onde levar o grupo">Mover…</button>
-        <button class="btn sm" data-a="novaConta" data-id="${g.id}">+ Conta</button> <button class="btn sm" data-a="renGrupo" data-id="${g.id}">Renomear</button>${g.contas.length ? '' : ` <button class="btn sm danger" data-a="delGrupo" data-id="${g.id}">Excluir</button>`}</td></tr>
+        <button class="btn sm" data-a="novaConta" data-id="${g.id}">+ Conta</button> <button class="btn sm" data-a="renGrupo" data-id="${g.id}">Renomear</button>${grupoPreso(g) || g.contas.some(c => usoConta(c.id)) ? '' : ` <button class="btn sm danger" data-a="delGrupo" data-id="${g.id}">Excluir${g.contas.length ? ' grupo' : ''}</button>`}</td></tr>
       ${g.contas.map(c => `<tr style="${c.ativo === false ? 'opacity:.45' : ''}"><td style="padding-left:24px">${esc(c.nome)}${c.ativo === false ? ' <span class="chip neu">inativa</span>' : ''}${AUTO.includes(c.id) ? ' <span class="chip info">automática</span>' : ''} ${tagCl(c)}</td><td style="width:205px">${selCl(c, s)}</td><td style="width:175px">${G2.filter(x => x.secao === s).length > 1 ? `<select class="inp" data-mov="${c.id}" style="min-height:30px;padding:3px 8px;font-size:13px;width:170px" title="Mover para o grupo">${G2.filter(x => x.secao === s).map(x => `<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${x.id === g.id ? 'Grupo: ' : 'Mover para: '}${esc(x.nome)}</option>`).join('')}</select>` : ''}</td>
         <td class="r pl-acts" style="white-space:nowrap;width:1%"><button class="btn sm ghost" data-a="renConta" data-id="${c.id}">Renomear</button>${AUTO.includes(c.id) || ['cmv_ins', 'cmv_beb', 'cmv_emb'].includes(c.id) ? '' : ` <button class="btn sm ghost" data-a="togConta" data-id="${c.id}">${c.ativo === false ? 'Ativar' : 'Desativar'}</button>${usoConta(c.id) ? ` <button class="btn sm ghost" disabled title="Esta conta tem ${usoConta(c.id)} lançamento(s) e não pode ser excluída. Use Desativar para ela sumir dos lançamentos novos." style="opacity:.45;cursor:help">Excluir</button>` : ` <button class="btn sm ghost danger" data-a="delConta" data-id="${c.id}">Excluir</button>`}`}</td></tr>`).join('')}`; }).join('')}</tbody></table></div>`).join('')}`;
 };
+/* blocos opcionais (financeiras, IR, não operacionais, distribuição): sem grupos, não aparecem na DRE */
+const temSec = sec => PLANO().some(g => g.secao === sec);
 /* grupos com contas automáticas (vendas, taxas, CMV) ficam no bloco onde estão */
 const grupoPreso = g => g.contas.some(c => ['r_alim', 'r_beb', 'r_servico', 'r_entrega', 'r_salao', 'r_tele', 'r_retirada', 'd_taxas', 'cmv_ins', 'cmv_beb', 'cmv_emb'].includes(c.id));
 /* muda a posição de um grupo: antes de outro grupo (antesDe) ou no fim de um bloco (secao) */
@@ -2847,7 +2848,8 @@ const ACOES = {
   orgEmb: () => organizarEmbalagens(), reorgPlano: () => reorganizarPlano(), orgRec: () => organizarReceitas(), prodDia: d => produtosDoDia(d), versPlano: () => modalVersoesPlano(), restPlano: i => restaurarPlano(i),
   delConta: id => { const c = PIDX()[id]; if (!c) return; const n = usoConta(id); if (n) return toast(`Esta conta tem ${n} lançamento(s). Use Desativar para manter o histórico.`, 1);
     if (confirm(`Excluir a conta "${c.c.nome}"? Ela não tem lançamentos.`)) salvarPlano(g => g.forEach(x => x.contas = x.contas.filter(k => k.id !== id)), 'Conta excluída'); },
-  delGrupo: id => { const g0 = PLANO().find(g => g.id === id); if (!g0 || g0.contas.length) return toast('Só é possível excluir grupos sem contas', 1); if (confirm(`Excluir o grupo "${g0.nome}"?`)) salvarPlano(g => { const i = g.findIndex(x => x.id === id); if (i >= 0) g.splice(i, 1); }, 'Grupo excluído'); },
+  delGrupo: id => { const g0 = PLANO().find(g => g.id === id); if (!g0) return; const n = g0.contas.reduce((t, c) => t + usoConta(c.id), 0); if (n || grupoPreso(g0)) return toast('As contas deste grupo têm lançamentos. Desative as contas para manter o histórico.', 1); const so = PLANO().filter(g => g.secao === g0.secao).length === 1 && !['receita', 'deducoes', 'cmv', 'desp_op'].includes(g0.secao);
+    if (confirm(`Excluir o grupo "${g0.nome}"${g0.contas.length ? ` e suas ${g0.contas.length} conta(s) (${g0.contas.map(c => c.nome).join(', ')})` : ''}?${so ? `\n\nÉ o último grupo do bloco ${SECOES[g0.secao].nome}: o bloco deixa de aparecer na DRE.` : ''}`)) salvarPlano(g => { const i = g.findIndex(x => x.id === id); if (i >= 0) g.splice(i, 1); }, 'Grupo excluído'); },
   togConta: id => salvarPlano(g => g.forEach(x => x.contas.forEach(c => { if (c.id === id) c.ativo = c.ativo === false; })), 'Conta atualizada'),
   restaurar: () => { const f = $('#fileBk'); if (f) { f.value = ''; f.onchange = () => f.files[0] && restaurarBackup(f.files[0]); f.click(); } },
   novoForn: () => modalForn(), editForn: id => modalForn(id), exclForn: id => excluirForn(id), backup: () => backup(),
