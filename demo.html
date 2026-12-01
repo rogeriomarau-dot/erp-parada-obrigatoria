@@ -229,6 +229,15 @@ table.dre tr.big td:first-child{background:var(--yel-soft)}
 table.dre tr.sec td{font-weight:600}
 table.dre tr.grp td{font-weight:600;color:var(--ink-2)}
 table.dre tr.cta td{color:var(--muted)}
+/* cores da DRE e do fluxo: blocos amarelo-claro, grupos azul-claro; entradas em azul, saídas em vermelho, resultados em verde */
+table.dre tr.sec td,table.dre tr.sec td:first-child{background:#FFF7DC}
+table.dre tr.grp td,table.dre tr.grp td:first-child{background:#EEF5FD}
+table.dre tr.ent td{color:#1D5FB4}
+table.dre tr.sai td{color:#C0392B}
+table.dre tr.res td{color:#1F7A44}
+table.dre tr.res.ent td{color:#1D5FB4}
+table.dre tr.res td.neg,table.dre td.neg{color:#C0392B}
+table.dre tr.sec td.muted,table.dre tr.grp td.muted{opacity:.85}
 table.dre td.dr{cursor:pointer}
 table.dre td.dr:hover{background:var(--yel-soft);text-decoration:underline;box-shadow:inset 0 0 0 1px #E3B341}
 table.dre tr.res td.dr,table.dre tr.sec td.dr,table.dre tr.grp td.dr{cursor:pointer}
@@ -306,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.16.0";
+const VERSAO = "3.16.1";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1606,15 +1615,16 @@ R.dre = () => {
   const mesesCom = MS.filter(i => [rec, cmvT2, dop, ded].some(a => a[i])); const nMed = Math.max(1, mesesCom.length);
   const temDados = [rec, dop, cmvT2, ded].some(a => a.some(v => v));
   const ab = F.abertos; DRE_ROWS = [];
-  const cel = (v, ri, mi) => v ? `<td class="r num dr" data-a="dreDrill" data-id="${ri}:${mi}" title="Ver lançamentos">${n2(v)}</td>` : `<td class="r num"><span class="muted">–</span></td>`;
+  const cel = (v, ri, mi) => v ? `<td class="r num dr${v < 0 ? ' neg' : ''}" data-a="dreDrill" data-id="${ri}:${mi}" title="Ver lançamentos">${n2(v)}</td>` : `<td class="r num"><span class="muted">–</span></td>`;
   const linha = (label, arr, cls, key, ids, ex) => { const ri = DRE_ROWS.push(Object.assign({label, ids: ids || []}, ex || {})) - 1; const tot = soma(arr); if (ex && !ids) ids = [];
+    if (cls === 'sec' && key && SECOES[key]) cls += SECOES[key].nat === 'R' ? ' ent' : ' sai'; if (cls === 'res' && key === 'receita') cls += ' ent';
     return `<tr class="${cls}">${key ? `<td data-a="dreTog" data-id="${key}" style="cursor:pointer">${ab[key] ? '▾ ' : '▸ '}${label}</td>` : `<td>${label}</td>`}
       ${MS.map((i, k) => (ids ? cel(arr[i], ri, i) : `<td class="r num">${arr[i] ? n2(arr[i]) : '<span class="muted">–</span>'}</td>`) + (F.av ? celX(rec[i] && arr[i] ? n2(arr[i] / rec[i] * 100) + '%' : '', ids && arr[i], ri, i, 'small') : '') + (F.ah ? celX(k > 0 && arr[i - 1] && arr[i] ? n2((arr[i] / arr[i - 1] - 1) * 100) + '%' : '', ids && arr[i], ri, i, 'small') : '')).join('')}
       ${varios ? (ids ? cel(tot, ri, 'T') : `<td class="r num"><b>${tot ? n2(tot) : '–'}</b></td>`) + celX(totRec && tot ? n2(tot / totRec * 100) + '%' : '', ids && tot, ri, 'T') + celX(tot ? n2(tot / nMed) : '', ids && tot, ri, 'T') : (F.av ? '' : celX(totRec && tot ? n2(tot / totRec * 100) + '%' : '', ids && tot, ri, 'T'))}</tr>`; };
   const celX = (txt, ok, ri, mi, cl) => ok ? `<td class="r num muted dr ${cl || ''}" data-a="dreDrill" data-id="${ri}:${mi}" title="Ver lançamentos">${txt}</td>` : `<td class="r num muted ${cl || ''}">${txt}</td>`;
   const det = sec => { if (!ab[sec]) return ''; let h = '';
     PLANO().filter(g => g.secao === sec).forEach(g => { const ids = g.contas.map(c => c.id); const t = somaC(ids); const temG = MS.some(i => t[i]); if (F.soValor && !temG) return;
-      h += linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), t, 'grp', '', ids);
+      h += linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), t, 'grp ' + (SECOES[sec] && SECOES[sec].nat === 'R' ? 'ent' : 'sai'), '', ids);
       g.contas.forEach(c => { const a = m[c.id] || Z(); const tem = MS.some(i => a[i]); if (!tem && (F.soValor || c.ativo === false)) return; h += linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + esc(c.nome) , a, 'cta', '', [c.id]); }); });
     const nomesX = {_descConcedido:'Descontos concedidos no recebimento', _jurosRec:'Juros recebidos', _descObtido:'Descontos obtidos', _juros:'Juros/multas pagos (diferença na baixa)'};
     (X[sec] || []).forEach(k => { const a = m[k]; if (a && MS.some(i => a[i])) h += linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + nomesX[k], a, 'cta', '', [k]); }); return h; };
@@ -1635,7 +1645,7 @@ R.dre = () => {
     ${linha('(−) ' + SECOES.deducoes.nome, ded, 'sec', 'deducoes', secIds('deducoes'))}${det('deducoes')}
     ${linha('(=) RECEITA LÍQUIDA', rl, 'res', null, [...secIds('receita'), ...secIds('deducoes')], {res:true})}
     ${linha('(−) ' + SECOES.cmv.nome, cmvT2, 'sec', 'cmv', cmvIdsX, EST ? {cmv:true} : null)}${ab.cmv ? PLANO().filter(g => g.secao === 'cmv').map(g => { const idsG = g.contas.map(c => c.id); const tG = Z(); g.contas.forEach(c => { const tp = ({cmv_ins:'insumos', cmv_beb:'bebidas', cmv_emb:'embalagens'})[c.id]; (tp ? cmvT(tp) : (m[c.id] || Z())).forEach((v, i) => tG[i] += v); });
-      return linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), tG, 'grp', null, EST ? idsG.filter(id => !CMV3.includes(id)) : idsG, !EST ? null : {cmv:true, tipos:TIPOS_CMV.filter(t => idsG.includes(({insumos:'cmv_ins', bebidas:'cmv_beb', embalagens:'cmv_emb'})[t]))}) + g.contas.map(c => { const t = ({cmv_ins:'insumos', cmv_beb:'bebidas', cmv_emb:'embalagens'})[c.id]; if (!t || !EST) { const a = m[c.id] || Z(); if (!MS.some(i => a[i]) && (F.soValor || c.ativo === false)) return ''; return linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + esc(c.nome), a, 'cta', '', [c.id]); }
+      return linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), tG, 'grp sai', null, EST ? idsG.filter(id => !CMV3.includes(id)) : idsG, !EST ? null : {cmv:true, tipos:TIPOS_CMV.filter(t => idsG.includes(({insumos:'cmv_ins', bebidas:'cmv_beb', embalagens:'cmv_emb'})[t]))}) + g.contas.map(c => { const t = ({cmv_ins:'insumos', cmv_beb:'bebidas', cmv_emb:'embalagens'})[c.id]; if (!t || !EST) { const a = m[c.id] || Z(); if (!MS.some(i => a[i]) && (F.soValor || c.ativo === false)) return ''; return linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + esc(c.nome), a, 'cta', '', [c.id]); }
       const A = CM[t]; if (F.soValor && !MS.some(i => A[i].cmv)) return '';
       const riT = DRE_ROWS.push({label:c.nome, ids:[], cmv:true, tipos:[t]}) - 1;
       const cel = (v, i, show) => `<td class="r num dr" data-a="cmvDet" data-id="${t}:${i}" title="Ver o cálculo do CMV">${show && v ? n2(v) : (show ? '0,00' : '<span class="muted">–</span>')}</td>`;
@@ -1718,7 +1728,7 @@ function fluxoMensal(){
   const linha = (lbl, vals, cls, filtro, totOv) => { const ri = filtro ? FX_ROWS.push({filtro}) - 1 : null; const tot = totOv !== undefined ? totOv : soma(vals);
     return `<tr class="${cls}"><td>${lbl}</td>${MS.map(i => cel(vals[i], ri, i)).join('')}${varios ? (totOv !== undefined ? `<td class="r num"><b>${n2(tot)}</b></td>` : cel(tot, ri, 'T')) : ''}</tr>`; };
   const bloco = (o, tipo) => [...ORDEM_SEC, '_sem'].filter(sec => o[sec]).map(sec => { const k = tipo + sec; const ab = F.abertos[k];
-    let h = linha(`<span data-a="fxTog" data-id="${k}" style="cursor:pointer">${ab ? '▾' : '▸'} ${esc(sec === '_sem' ? 'Sem categoria' : SECOES[sec].nome)}</span>`, o[sec].tot, 'grp', {tipo, sec});
+    let h = linha(`<span data-a="fxTog" data-id="${k}" style="cursor:pointer">${ab ? '▾' : '▸'} ${esc(sec === '_sem' ? 'Sem categoria' : SECOES[sec].nome)}</span>`, o[sec].tot, 'grp ' + (o === ent ? 'ent' : 'sai'), {tipo, sec});
     if (ab) h += Object.entries(o[sec].g).map(([gid, g]) => linha('&nbsp;&nbsp;&nbsp;&nbsp;' + esc(g.nome), g.v, 'cta', {tipo, sec, gid})).join(''); return h; }).join('');
   const nada = !Object.keys(ent).length && !Object.keys(sai).length;
   return `${fluxoTopo()}
