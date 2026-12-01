@@ -106,6 +106,7 @@ table.t{width:100%;border-collapse:collapse;font-size:14px}
 table.t th{font-family:var(--f-d);font-size:13px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);background:var(--surface-2);white-space:nowrap}
 table.t td{padding:9px 10px;border-bottom:1px solid #EFEAE3;vertical-align:middle}
 table.t td.r,table.t th.r{text-align:right}
+tr.gdrop td{box-shadow:inset 0 3px 0 var(--red)} .card.gdrop{outline:2px dashed var(--red);outline-offset:2px}
 /* Resumo CMV: leitura mais forte */
 table.cmvt td{color:var(--ink);font-size:15px}
 table.cmvt td.num{font-weight:600}
@@ -304,7 +305,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.14.0";
+const VERSAO = "3.15.0";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1769,12 +1770,40 @@ R.plano = () => {
   ${antigo ? `<div class="card pad" style="margin-bottom:14px;background:var(--yel-soft);border-color:#F2D27A"><b>O plano está no modelo antigo.</b> No novo modelo o CMV tem só duas contas (<b>Insumos</b> e <b>Bebidas</b>) e todas as despesas da empresa ficam no grupo <b>Despesas operacionais</b>, cada uma marcada como fixa ou variável. Os lançamentos já feitos são levados para as contas novas.<div class="mt"><button class="btn yel" data-a="reorgPlano">Reorganizar no novo modelo</button></div></div>` : ''}
   <p class="small muted" style="margin:-4px 0 12px">A DRE segue exatamente esta ordem de blocos, grupos e contas. <b>Despesas variáveis</b> = deduções da receita (impostos, taxas de cartão, motoboy). CMV = <b>Insumos</b>, <b>Bebidas</b> e <b>Embalagens</b>. Receita − despesas variáveis − CMV = <b>Lucro bruto (margem de contribuição)</b>. Todas as despesas operacionais (luz, água, gás, aluguel, salários…) vêm depois e formam o <b>Resultado operacional (EBITDA)</b>. Contas desativadas somem dos lançamentos novos; o histórico continua.</p>
   <div class="card pad" style="margin:-2px 0 12px;box-shadow:none"><b>Classificação de cada conta</b> <span class="small muted">(coluna ao lado do nome)</span><div class="small" style="margin-top:4px"><span class="chip" style="background:#FFF4D6;color:#7A5600">Variáveis</span> Custo variável (CMV), Despesa variável e Impostos sobre vendas: acompanham as vendas e entram na <b>margem de contribuição</b>. <span class="chip" style="background:#E8F1FB;color:#1D4E89">Fixas</span> Despesa fixa e Despesa financeira: existem mesmo sem vender e formam o <b>ponto de equilíbrio</b>. A classificação não muda a ordem da DRE, que continua igual a este plano.</div></div>
-  ${ORDEM_SEC.map(s => `<div class="card mt tw"><div class="pad row" style="padding-bottom:6px"><h3 style="font-size:18px;flex:1">${SECOES[s].nome}</h3><button class="btn sm" data-a="novoGrupo" data-id="${s}">+ Grupo</button></div>
+  ${ORDEM_SEC.map(s => `<div class="card mt tw" data-gsec="${s}"><div class="pad row" style="padding-bottom:6px"><h3 style="font-size:18px;flex:1">${SECOES[s].nome}</h3><span class="small muted no-print" style="margin-right:8px">${G2.some(g => g.secao === s) ? 'arraste os grupos pela alça ⠿ para mudar a ordem' : 'solte um grupo aqui'}</span><button class="btn sm" data-a="novoGrupo" data-id="${s}">+ Grupo</button></div>
     <table class="t"><tbody>${G2.filter(g => g.secao === s).map(g => { const nF = g.contas.filter(c => c.ativo !== false && TRAT_CL[classeConta(c.id)] === 'F').length, nV = g.contas.filter(c => c.ativo !== false && TRAT_CL[classeConta(c.id)] === 'V').length;
-      return `<tr class="cat"><td colspan="3">${esc(g.nome)}${SEC_CLASSIF.includes(s) && g.contas.length ? ` <span class="small muted" style="font-family:var(--f-b);font-weight:500">· ${nV} variáve${nV === 1 ? 'l' : 'is'} · ${nF} fixa${nF === 1 ? '' : 's'}</span>` : ''}</td><td class="r" style="white-space:nowrap"><button class="btn sm" data-a="novaConta" data-id="${g.id}">+ Conta</button> <button class="btn sm" data-a="renGrupo" data-id="${g.id}">Renomear</button>${g.contas.length ? '' : ` <button class="btn sm danger" data-a="delGrupo" data-id="${g.id}">Excluir</button>`}</td></tr>
+      const gs = G2.filter(x => x.secao === s), gi = gs.indexOf(g), fixoG = grupoPreso(g);
+      return `<tr class="cat" draggable="true" data-gdrag="${g.id}" style="cursor:grab"><td colspan="3"><span class="no-print" title="Arraste para mudar a ordem ou o bloco" style="cursor:grab;color:var(--muted);margin-right:6px;font-size:16px">⠿</span>${esc(g.nome)}${SEC_CLASSIF.includes(s) && g.contas.length ? ` <span class="small muted" style="font-family:var(--f-b);font-weight:500">· ${nV} variáve${nV === 1 ? 'l' : 'is'} · ${nF} fixa${nF === 1 ? '' : 's'}</span>` : ''}</td><td class="r" style="white-space:nowrap"><button class="btn sm ghost" data-a="gSobe" data-id="${g.id}" title="Subir o grupo" ${gi <= 0 ? 'disabled' : ''}>▲</button><button class="btn sm ghost" data-a="gDesce" data-id="${g.id}" title="Descer o grupo" ${gi >= gs.length - 1 ? 'disabled' : ''}>▼</button>
+        ${fixoG ? '' : `<select class="inp no-print" data-gsecsel="${g.id}" title="Levar o grupo para outro bloco" style="min-height:30px;padding:3px 8px;font-size:13px;width:auto">${ORDEM_SEC.map(x => `<option value="${x}" ${x === s ? 'selected' : ''}>${x === s ? 'Bloco: ' : 'Levar para: '}${esc(SECOES[x].nome)}</option>`).join('')}</select>`}
+        <button class="btn sm" data-a="novaConta" data-id="${g.id}">+ Conta</button> <button class="btn sm" data-a="renGrupo" data-id="${g.id}">Renomear</button>${g.contas.length ? '' : ` <button class="btn sm danger" data-a="delGrupo" data-id="${g.id}">Excluir</button>`}</td></tr>
       ${g.contas.map(c => `<tr style="${c.ativo === false ? 'opacity:.45' : ''}"><td style="padding-left:24px">${esc(c.nome)}${c.ativo === false ? ' <span class="chip neu">inativa</span>' : ''}${AUTO.includes(c.id) ? ' <span class="chip info">automática</span>' : ''} ${tagCl(c)}</td><td style="width:240px">${selCl(c, s)}</td><td style="width:190px">${G2.filter(x => x.secao === s).length > 1 ? `<select class="inp" data-mov="${c.id}" style="min-height:30px;padding:3px 8px;font-size:13px" title="Mover para o grupo">${G2.filter(x => x.secao === s).map(x => `<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${x.id === g.id ? 'Grupo: ' : 'Mover para: '}${esc(x.nome)}</option>`).join('')}</select>` : ''}</td>
         <td class="r" style="white-space:nowrap;width:1%"><button class="btn sm ghost" data-a="renConta" data-id="${c.id}">Renomear</button>${AUTO.includes(c.id) || ['cmv_ins', 'cmv_beb', 'cmv_emb'].includes(c.id) ? '' : ` <button class="btn sm ghost" data-a="togConta" data-id="${c.id}">${c.ativo === false ? 'Ativar' : 'Desativar'}</button>${usoConta(c.id) ? '' : ` <button class="btn sm ghost danger" data-a="delConta" data-id="${c.id}">Excluir</button>`}`}</td></tr>`).join('')}`; }).join('')}</tbody></table></div>`).join('')}`;
 };
+/* grupos com contas automáticas (vendas, taxas, CMV) ficam no bloco onde estão */
+const grupoPreso = g => g.contas.some(c => ['r_alim', 'r_beb', 'r_servico', 'r_entrega', 'r_salao', 'r_tele', 'r_retirada', 'd_taxas', 'cmv_ins', 'cmv_beb', 'cmv_emb'].includes(c.id));
+/* muda a posição de um grupo: antes de outro grupo (antesDe) ou no fim de um bloco (secao) */
+async function moverGrupo(id, antesDe, secao){
+  const g0 = PLANO().find(g => g.id === id); if (!g0) return; const destSec = secao || (PLANO().find(g => g.id === antesDe) || {}).secao || g0.secao;
+  if (destSec !== g0.secao) { if (grupoPreso(g0)) return toast('Este grupo tem contas automáticas e fica no bloco ' + SECOES[g0.secao].nome, 1);
+    const n = g0.contas.reduce((t, c) => t + usoConta(c.id), 0);
+    if (!confirm(`Levar o grupo "${g0.nome}" de ${SECOES[g0.secao].nome} para ${SECOES[destSec].nome}?${n ? `\n\n${n} lançamento(s) das contas dele passam a aparecer nesse bloco da DRE.` : ''}`)) return render(); }
+  await salvarPlano(G => { const i = G.findIndex(x => x.id === id); if (i < 0) return; const [g] = G.splice(i, 1); g.secao = destSec;
+    let k = antesDe ? G.findIndex(x => x.id === antesDe) : -1; if (k < 0) { const last = G.map(x => x.secao).lastIndexOf(destSec); k = last >= 0 ? last + 1 : G.length; } G.splice(k, 0, g); }, 'Grupo movido');
+}
+function subirDescerGrupo(id, d){ const g0 = PLANO().find(g => g.id === id); if (!g0) return; const gs = PLANO().filter(g => g.secao === g0.secao); const i = gs.findIndex(g => g.id === id), j = i + d; if (j < 0 || j >= gs.length) return;
+  if (d < 0) moverGrupo(id, gs[j].id); else moverGrupo(id, gs[j + 1] ? gs[j + 1].id : null, g0.secao); }
+/* arrastar e soltar os grupos no plano de contas */
+(() => { let arr = null;
+  document.addEventListener('dragstart', e => { const tr = e.target.closest && e.target.closest('[data-gdrag]'); if (!tr) return; arr = tr.dataset.gdrag; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', arr); } catch {} tr.style.opacity = '.4'; });
+  document.addEventListener('dragend', e => { const tr = e.target.closest && e.target.closest('[data-gdrag]'); if (tr) tr.style.opacity = ''; arr = null; document.querySelectorAll('.gdrop').forEach(x => x.classList.remove('gdrop')); });
+  document.addEventListener('dragover', e => { if (!arr) return; const alvo = e.target.closest && (e.target.closest('[data-gdrag]') || e.target.closest('[data-gsec]')); if (!alvo) return; e.preventDefault(); document.querySelectorAll('.gdrop').forEach(x => x !== alvo && x.classList.remove('gdrop')); alvo.classList.add('gdrop'); });
+  document.addEventListener('drop', e => { if (!arr) return; const id = arr; const tr = e.target.closest && e.target.closest('[data-gdrag]'); const sec = e.target.closest && e.target.closest('[data-gsec]'); e.preventDefault(); arr = null;
+    document.querySelectorAll('.gdrop').forEach(x => x.classList.remove('gdrop'));
+    if (tr && tr.dataset.gdrag !== id) { const r = tr.getBoundingClientRect(); const depois = e.clientY > r.top + r.height / 2; const secT = sec ? sec.dataset.gsec : null;
+      const gs = PLANO().filter(g => g.secao === secT); const k = gs.findIndex(g => g.id === tr.dataset.gdrag); const antes = depois ? (gs[k + 1] ? gs[k + 1].id : null) : tr.dataset.gdrag;
+      if (antes === id) return; moverGrupo(id, antes, secT); }
+    else if (!tr && sec) moverGrupo(id, null, sec.dataset.gsec); });
+})();
 /* quantos lançamentos usam a conta (inclui rateio das vendas e insumos/fichas que apontam para ela) */
 const usoConta = id => S.lancamentos.filter(l => l.conta === id || l.contaAnterior === id || (l.rateio && l.rateio[id] != null)).length;
 function precisaReorganizar(){ if (!(S.plano && S.plano.grupos)) return false; const G2 = S.plano.grupos;
@@ -2795,6 +2824,7 @@ const ACOES = {
   fxDrill: r => fxDrill(r), fxDia: r => fxDia(r),
   dReg: r => { DREF.reg = r; render(); }, dPer: t => { DREF.per.tipo = t; render(); }, lPer: t => { LF().per.tipo = t; render(); }, rcPer: t => { RCF.per.tipo = t; render(); }, rkPer: t => { RKF.per.tipo = t; render(); }, rkBase: b => { RKF.base = b; render(); }, rkCat: c => { RKF.cat = c; render(); }, rkGraf: () => { RKF.grafTodos = !RKF.grafTodos; render(); }, rkOrd: k => { RKF.ord = RKF.ord.k === k ? {k, d:-RKF.ord.d} : {k, d:k === 'nome' || k === 'abc' ? 1 : -1}; render(); }, rcCat: c => { RCF.cat = RCF.cat === c && c ? '' : c; render(); }, rcItem: r => modalItemCompras(r), dreDrill: r => dreDrill(r),
   novoGrupo: sec => { const n = prompt('Nome do novo grupo em ' + SECOES[sec].nome + ':'); if (n && n.trim()) salvarPlano(g => g.push({id:'g' + uid(), secao:sec, nome:n.trim(), contas:[]}), 'Grupo criado'); },
+  gSobe: id => subirDescerGrupo(id, -1), gDesce: id => subirDescerGrupo(id, 1),
   renGrupo: id => { const g0 = PLANO().find(g => g.id === id); const n = prompt('Novo nome do grupo:', g0.nome); if (n && n.trim()) salvarPlano(g => g.find(x => x.id === id).nome = n.trim(), 'Grupo renomeado'); },
   novaConta: gid => { const n = prompt('Nome da nova conta:'); if (n && n.trim()) salvarPlano(g => g.find(x => x.id === gid).contas.push({id:'c' + uid(), nome:n.trim(), ativo:true}), 'Conta criada'); },
   renConta: id => { const c0 = PIDX()[id].c; const n = prompt('Novo nome da conta:', c0.nome); if (n && n.trim()) salvarPlano(g => g.forEach(x => x.contas.forEach(c => { if (c.id === id) c.nome = n.trim(); })), 'Conta renomeada'); },
@@ -2831,6 +2861,7 @@ document.addEventListener('change', async e => { const el = e.target;
   if (el.dataset.ativo) await gravar([{op:'update', col:'produtos', id:el.dataset.ativo, data:{ativo:el.checked}}]);
   if (el.dataset.rf && el.tagName === 'SELECT') { aoEditarReceita(el); render(); autoSalvarReceita(); }
   else if (el.dataset.rf && el.tagName === 'INPUT') { const rr = aoEditarReceita(el); limpaRaw(); if (rr) setTimeout(render, Date.now() - _gesto < 400 ? 250 : 0); autoSalvarReceita(); } // espera o clique (ex.: Salvar ficha) terminar antes de redesenhar
+  if (el.dataset.gsecsel) { moverGrupo(el.dataset.gsecsel, null, el.value); return; }
   if (el.dataset.cls) { const id = el.dataset.cls, v = el.value; await salvarPlano(g => g.forEach(x => x.contas.forEach(c => { if (c.id === id) c.cls = v; })), 'Classificação salva: ' + CLASSES[v]); return; }
   if (el.dataset.mov) { const id = el.dataset.mov, dest = el.value; await salvarPlano(g => { let c = null; g.forEach(x => { const i = x.contas.findIndex(k => k.id === id); if (i >= 0) c = x.contas.splice(i, 1)[0]; }); const d = g.find(x => x.id === dest); if (c && d) d.contas.push(c); }, 'Conta movida'); }
 
