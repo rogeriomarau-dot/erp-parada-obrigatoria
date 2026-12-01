@@ -230,7 +230,8 @@ table.dre tr.sec td{font-weight:600}
 table.dre tr.grp td{font-weight:600;color:var(--ink-2)}
 table.dre tr.cta td{color:var(--muted)}
 table.dre td.dr{cursor:pointer}
-table.dre td.dr:hover{background:var(--yel-soft);text-decoration:underline}
+table.dre td.dr:hover{background:var(--yel-soft);text-decoration:underline;box-shadow:inset 0 0 0 1px #E3B341}
+table.dre tr.res td.dr,table.dre tr.sec td.dr,table.dre tr.grp td.dr{cursor:pointer}
 .pay{display:grid;grid-template-columns:1fr 130px 36px;gap:8px;margin-bottom:8px}
 #toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:99;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
 #toast div{background:var(--ink);color:#fff;padding:11px 18px;border-radius:12px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.25)}
@@ -305,7 +306,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.15.5";
+const VERSAO = "3.16.0";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1254,7 +1255,7 @@ const FIN_PADRAO = {
            'Vale-refeição':{taxa:6, prazo:30, banco:'banco'}, 'Vale-alimentação':{taxa:6, prazo:30, banco:'banco'}, 'Outro':{taxa:0, prazo:0, banco:'banco'} },
   metaCMV:30, ded:{impostos:0, cartao:0, apps:0, outras:0, fixas:0}
 };
-const FIN = () => { const f = S.fin || {}; return { bancos: (f.bancos && f.bancos.length) ? f.bancos : FIN_PADRAO.bancos, formas: Object.assign({}, FIN_PADRAO.formas, f.formas || {}), metaCMV: f.metaCMV ?? FIN_PADRAO.metaCMV, ded: Object.assign({}, FIN_PADRAO.ded, f.ded || {}) }; };
+const FIN = () => { const f = S.fin || {}; return { bancos: (f.bancos && f.bancos.length) ? f.bancos : FIN_PADRAO.bancos, formas: Object.assign({}, FIN_PADRAO.formas, f.formas || {}), metaCMV: f.metaCMV ?? FIN_PADRAO.metaCMV, cmvModo: f.cmvModo || 'compras', ded: Object.assign({}, FIN_PADRAO.ded, f.ded || {}) }; };
 /* contas sempre em ordem alfabética dentro do grupo (plano, DRE, fluxo e listas de seleção) */
 const ordAlfa = (a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR', {sensitivity:'base', numeric:true});
 let _plOrd = null, _plRef = null;
@@ -1594,19 +1595,23 @@ R.dre = () => {
   const X = {deducoes:['_descConcedido'], fin_rec:['_jurosRec', '_descObtido'], fin_desp:['_juros']};
   const secIds = s => [...S_[s], ...(X[s] || [])];
   const CM = Object.fromEntries(TIPOS_CMV.map(t => [t, Array.from({length:12}, (_, i) => cmvMes(ano, i, t))]));
-  const cmvT = t => CM[t].map(x => x.cmv);
+  const EST = FIN().cmvModo === 'estoque'; const CMV3 = ['cmv_ins', 'cmv_beb', 'cmv_emb'];
+  const cmvT = t => EST ? CM[t].map(x => x.cmv) : somaC([CONTA_T[t]]);
   const rec = somaC(secIds('receita')), ded = somaC(secIds('deducoes')), cmv = TIPOS_CMV.reduce((acc, t) => op(acc, cmvT(t), 1), Z()), per = somaC(secIds('perdas')), dop = somaC(secIds('desp_op')), cmvX = somaC(S_.cmv.filter(id => !['cmv_ins', 'cmv_beb', 'cmv_emb'].includes(id)));
   const frec = somaC(secIds('fin_rec')), fdes = somaC(secIds('fin_desp')), ir = somaC(secIds('ir')), nop = somaC(secIds('nao_op')), dis = somaC(secIds('distrib'));
+  const cmvIdsX = EST ? S_.cmv.filter(id => !CMV3.includes(id)) : S_.cmv;
+  const ID_LB = [...secIds('receita'), ...secIds('deducoes'), ...cmvIdsX, ...secIds('perdas')], ID_RO = [...ID_LB, ...secIds('desp_op')], ID_LAIR = [...ID_RO, ...secIds('fin_rec'), ...secIds('fin_desp')];
   const cmvT2 = op(cmv, cmvX, 1); const rl = op(rec, ded), lb = op(op(rl, cmvT2), per), ro = op(lb, dop), lair = op(op(ro, frec, 1), fdes), ll = op(lair, ir), rf = op(op(ll, nop), dis);
   const soma = a => MS.reduce((s, i) => s + a[i], 0); const totRec = soma(rec);
   const mesesCom = MS.filter(i => [rec, cmvT2, dop, ded].some(a => a[i])); const nMed = Math.max(1, mesesCom.length);
   const temDados = [rec, dop, cmvT2, ded].some(a => a.some(v => v));
   const ab = F.abertos; DRE_ROWS = [];
   const cel = (v, ri, mi) => v ? `<td class="r num dr" data-a="dreDrill" data-id="${ri}:${mi}" title="Ver lançamentos">${n2(v)}</td>` : `<td class="r num"><span class="muted">–</span></td>`;
-  const linha = (label, arr, cls, key, ids) => { const ri = DRE_ROWS.push({label, ids: ids || []}) - 1; const tot = soma(arr);
+  const linha = (label, arr, cls, key, ids, ex) => { const ri = DRE_ROWS.push(Object.assign({label, ids: ids || []}, ex || {})) - 1; const tot = soma(arr); if (ex && !ids) ids = [];
     return `<tr class="${cls}">${key ? `<td data-a="dreTog" data-id="${key}" style="cursor:pointer">${ab[key] ? '▾ ' : '▸ '}${label}</td>` : `<td>${label}</td>`}
-      ${MS.map((i, k) => (ids ? cel(arr[i], ri, i) : `<td class="r num">${arr[i] ? n2(arr[i]) : '<span class="muted">–</span>'}</td>`) + (F.av ? `<td class="r num muted small">${rec[i] && arr[i] ? n2(arr[i] / rec[i] * 100) + '%' : ''}</td>` : '') + (F.ah ? `<td class="r num muted small">${k > 0 && arr[i - 1] && arr[i] ? n2((arr[i] / arr[i - 1] - 1) * 100) + '%' : ''}</td>` : '')).join('')}
-      ${varios ? (ids ? cel(tot, ri, 'T') : `<td class="r num"><b>${tot ? n2(tot) : '–'}</b></td>`) + `<td class="r num muted">${totRec && tot ? n2(tot / totRec * 100) + '%' : ''}</td><td class="r num muted">${tot ? n2(tot / nMed) : ''}</td>` : (F.av ? '' : `<td class="r num muted">${totRec && tot ? n2(tot / totRec * 100) + '%' : ''}</td>`)}</tr>`; };
+      ${MS.map((i, k) => (ids ? cel(arr[i], ri, i) : `<td class="r num">${arr[i] ? n2(arr[i]) : '<span class="muted">–</span>'}</td>`) + (F.av ? celX(rec[i] && arr[i] ? n2(arr[i] / rec[i] * 100) + '%' : '', ids && arr[i], ri, i, 'small') : '') + (F.ah ? celX(k > 0 && arr[i - 1] && arr[i] ? n2((arr[i] / arr[i - 1] - 1) * 100) + '%' : '', ids && arr[i], ri, i, 'small') : '')).join('')}
+      ${varios ? (ids ? cel(tot, ri, 'T') : `<td class="r num"><b>${tot ? n2(tot) : '–'}</b></td>`) + celX(totRec && tot ? n2(tot / totRec * 100) + '%' : '', ids && tot, ri, 'T') + celX(tot ? n2(tot / nMed) : '', ids && tot, ri, 'T') : (F.av ? '' : celX(totRec && tot ? n2(tot / totRec * 100) + '%' : '', ids && tot, ri, 'T'))}</tr>`; };
+  const celX = (txt, ok, ri, mi, cl) => ok ? `<td class="r num muted dr ${cl || ''}" data-a="dreDrill" data-id="${ri}:${mi}" title="Ver lançamentos">${txt}</td>` : `<td class="r num muted ${cl || ''}">${txt}</td>`;
   const det = sec => { if (!ab[sec]) return ''; let h = '';
     PLANO().filter(g => g.secao === sec).forEach(g => { const ids = g.contas.map(c => c.id); const t = somaC(ids); const temG = MS.some(i => t[i]); if (F.soValor && !temG) return;
       h += linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), t, 'grp', '', ids);
@@ -1628,31 +1633,32 @@ R.dre = () => {
   <div class="card tw" style="max-height:72vh;overflow:auto"><table class="t dre"><thead><tr><th>DRE ${caixa ? '(caixa)' : '(competência)'} · ${esc(rotuloPer(F.per, ano))}</th>${head}</tr></thead><tbody>
     ${linha('RECEITA BRUTA', rec, 'res', 'receita', secIds('receita'))}${det('receita')}
     ${linha('(−) ' + SECOES.deducoes.nome, ded, 'sec', 'deducoes', secIds('deducoes'))}${det('deducoes')}
-    ${linha('(=) RECEITA LÍQUIDA', rl, 'res')}
-    ${linha('(−) ' + SECOES.cmv.nome, cmvT2, 'sec', 'cmv')}${ab.cmv ? PLANO().filter(g => g.secao === 'cmv').map(g => { const idsG = g.contas.map(c => c.id); const tG = Z(); g.contas.forEach(c => { const tp = ({cmv_ins:'insumos', cmv_beb:'bebidas', cmv_emb:'embalagens'})[c.id]; (tp ? cmvT(tp) : (m[c.id] || Z())).forEach((v, i) => tG[i] += v); });
-      return linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), tG, 'grp') + g.contas.map(c => { const t = ({cmv_ins:'insumos', cmv_beb:'bebidas', cmv_emb:'embalagens'})[c.id]; if (!t) { const a = m[c.id] || Z(); if (!MS.some(i => a[i]) && (F.soValor || c.ativo === false)) return ''; return linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + esc(c.nome), a, 'cta', '', [c.id]); }
+    ${linha('(=) RECEITA LÍQUIDA', rl, 'res', null, [...secIds('receita'), ...secIds('deducoes')], {res:true})}
+    ${linha('(−) ' + SECOES.cmv.nome, cmvT2, 'sec', 'cmv', cmvIdsX, EST ? {cmv:true} : null)}${ab.cmv ? PLANO().filter(g => g.secao === 'cmv').map(g => { const idsG = g.contas.map(c => c.id); const tG = Z(); g.contas.forEach(c => { const tp = ({cmv_ins:'insumos', cmv_beb:'bebidas', cmv_emb:'embalagens'})[c.id]; (tp ? cmvT(tp) : (m[c.id] || Z())).forEach((v, i) => tG[i] += v); });
+      return linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), tG, 'grp', null, EST ? idsG.filter(id => !CMV3.includes(id)) : idsG, !EST ? null : {cmv:true, tipos:TIPOS_CMV.filter(t => idsG.includes(({insumos:'cmv_ins', bebidas:'cmv_beb', embalagens:'cmv_emb'})[t]))}) + g.contas.map(c => { const t = ({cmv_ins:'insumos', cmv_beb:'bebidas', cmv_emb:'embalagens'})[c.id]; if (!t || !EST) { const a = m[c.id] || Z(); if (!MS.some(i => a[i]) && (F.soValor || c.ativo === false)) return ''; return linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + esc(c.nome), a, 'cta', '', [c.id]); }
       const A = CM[t]; if (F.soValor && !MS.some(i => A[i].cmv)) return '';
-      const cel = (v, i, show) => `<td class="r num${show ? ' dr' : ''}" ${show ? `data-a="cmvDet" data-id="${t}:${i}"` : ''}>${show && v ? n2(v) : (show ? '0,00' : '<span class="muted">–</span>')}</td>`;
+      const riT = DRE_ROWS.push({label:c.nome, ids:[], cmv:true, tipos:[t]}) - 1;
+      const cel = (v, i, show) => `<td class="r num dr" data-a="cmvDet" data-id="${t}:${i}" title="Ver o cálculo do CMV">${show && v ? n2(v) : (show ? '0,00' : '<span class="muted">–</span>')}</td>`;
       const pad2 = () => (F.av ? '<td></td>' : '') + (F.ah ? '<td></td>' : '');
-      const tot = (v) => varios ? `<td class="r num">${v === null ? '' : n2(v)}</td><td></td><td></td>` : (F.av ? '' : '<td></td>');
+      const tot = (v) => varios ? `<td class="r num${v ? ' dr' : ''}" ${v ? `data-a="dreDrill" data-id="${riT}:T" title="Ver o cálculo do CMV"` : ''}>${v === null ? '' : n2(v)}</td><td></td><td></td>` : (F.av ? '' : '<td></td>');
       const L = (lbl, f, cls, show, tv) => `<tr class="${cls}"><td>${lbl}</td>${MS.map(i => cel(f(A[i]), i, show(A[i])) + pad2()).join('')}${tot(tv)}</tr>`;
       const temAlg = MS.some(i => A[i].temContagem);
       return L('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + esc(c.nome) + ' <span class="small muted">(EI + compras − EF)</span>', x => x.cmv, 'cta', () => true, soma(A.map(x => x.cmv)))
         + L('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="small">Estoque inicial</span>', x => x.ei, 'cta', x => x.temContagem, temAlg ? (A[m0].temContagem ? A[m0].ei : null) : null)
         + L('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="small">(+) Compras pagas no mês</span>', x => x.compras, 'cta', () => true, soma(A.map(x => x.compras)))
         + L('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="small">(−) Estoque final (contagem)</span>', x => x.ef, 'cta', x => x.temContagem, temAlg ? (A[m1].temContagem ? A[m1].ef : null) : null); }).join(''); }).join('')
-      + `<tr class="cta"><td colspan="${1 + MS.length * (1 + (F.av ? 1 : 0) + (F.ah ? 1 : 0)) + (varios ? 3 : (F.av ? 0 : 1))}" class="small muted">${MS.some(i => !CM.insumos[i].temContagem) ? 'Meses sem contagem de estoque: CMV = compras pagas no mês. ' : ''}Clique num valor para ver o detalhe. Contagens em Compras e estoque › Inventário.</td></tr>` : ''}
+      + (!EST ? '' : `<tr class="cta"><td colspan="${1 + MS.length * (1 + (F.av ? 1 : 0) + (F.ah ? 1 : 0)) + (varios ? 3 : (F.av ? 0 : 1))}" class="small muted">${MS.some(i => !CM.insumos[i].temContagem) ? 'Meses sem contagem de estoque: CMV = compras pagas no mês. ' : ''}Clique num valor para ver o detalhe. Contagens em Compras e estoque › Inventário.</td></tr>`) : ''}
     ${linha('(−) ' + SECOES.perdas.nome, per, 'sec', 'perdas', secIds('perdas'))}${det('perdas')}
-    ${linha('(=) LUCRO BRUTO (MARGEM DE CONTRIBUIÇÃO)', lb, 'res')}
+    ${linha('(=) LUCRO BRUTO (MARGEM DE CONTRIBUIÇÃO)', lb, 'res', null, ID_LB, {res:true, cmv:EST})}
     ${linha('(−) ' + SECOES.desp_op.nome, dop, 'sec', 'desp_op', secIds('desp_op'))}${det('desp_op')}
-    ${linha('(=) RESULTADO OPERACIONAL (EBITDA)', ro, 'res')}
+    ${linha('(=) RESULTADO OPERACIONAL (EBITDA)', ro, 'res', null, ID_RO, {res:true, cmv:EST})}
     ${temSec('fin_rec') ? linha('(+) ' + SECOES.fin_rec.nome, frec, 'sec', 'fin_rec', secIds('fin_rec')) + det('fin_rec') : ''}
     ${temSec('fin_desp') ? linha('(−) ' + SECOES.fin_desp.nome, fdes, 'sec', 'fin_desp', secIds('fin_desp')) + det('fin_desp') : ''}
-    ${temSec('ir') ? linha('(=) LUCRO ANTES DO IR', lair, 'res') + linha('(−) ' + SECOES.ir.nome, ir, 'sec', 'ir', secIds('ir')) + det('ir') : ''}
-    ${linha('(=) LUCRO LÍQUIDO', ll, 'res big')}
+    ${temSec('ir') ? linha('(=) LUCRO ANTES DO IR', lair, 'res', null, ID_LAIR, {res:true, cmv:EST}) + linha('(−) ' + SECOES.ir.nome, ir, 'sec', 'ir', secIds('ir')) + det('ir') : ''}
+    ${linha('(=) LUCRO LÍQUIDO', ll, 'res big', null, [...ID_LAIR, ...secIds('ir')], {res:true, cmv:EST})}
     ${temSec('nao_op') ? linha('(±) ' + SECOES.nao_op.nome, nop, 'sec', 'nao_op', secIds('nao_op')) + det('nao_op') : ''}
     ${temSec('distrib') ? linha('(−) ' + SECOES.distrib.nome, dis, 'sec', 'distrib', secIds('distrib')) + det('distrib') : ''}
-    ${linha('(=) RESULTADO APÓS DISTRIBUIÇÃO', rf, 'res')}
+    ${linha('(=) RESULTADO APÓS DISTRIBUIÇÃO', rf, 'res', null, [...ID_LAIR, ...secIds('ir'), ...secIds('nao_op'), ...secIds('distrib')], {res:true, cmv:EST})}
   </tbody></table></div>
   <p class="small muted no-print">Clique em qualquer valor para ver os lançamentos que formam esse número. ${caixa ? 'Regime de caixa: só entram contas pagas ou recebidas, no mês da baixa (cartões pelo dia em que caíram no banco).' : 'Regime de competência: cada lançamento entra no mês da competência (vendas no dia do fechamento, compras na data de emissão da nota).'}</p>
   ${temDados ? (() => { const idsT = t => PLANO().filter(g => g.secao !== 'cmv').flatMap(g => g.contas).filter(c => TRAT_CL[classeConta(c.id)] === t).map(c => c.id); const cmvCl = TRAT_CL[classeConta('cmv_ins')] || 'V'; const dFix = soma(somaC(idsT('F'))) + (cmvCl === 'F' ? soma(cmvT2) : 0), dVar = soma(somaC(idsT('V'))); const mc = soma(rec) - (cmvCl === 'V' ? soma(cmvT2) : 0) - dVar;
@@ -1663,13 +1669,16 @@ let DRE_ROWS = [];
 function dreDrill(ref){
   const [ri, mi] = ref.split(':'); const row = DRE_ROWS[+ri]; if (!row || !DRE_DET) return; const [m0, m1] = faixa(DREF.per);
   const meses = mi === 'T' ? Array.from({length:m1 - m0 + 1}, (_, k) => m0 + k) : [+mi]; const its = [];
-  row.ids.forEach(id => meses.forEach(i => ((DRE_DET[id] || {})[i] || []).forEach(x => its.push({...x, conta:id}))));
+  const secDe = id => ({_descConcedido:'deducoes', _jurosRec:'fin_rec', _descObtido:'fin_rec', _juros:'fin_desp'})[id] || (PIDX()[id] || {}).secao; const sinal = id => row.res ? (['receita', 'fin_rec'].includes(secDe(id)) ? 1 : -1) : 1;
+  row.ids.forEach(id => meses.forEach(i => ((DRE_DET[id] || {})[i] || []).forEach(x => its.push({...x, v:x.v * sinal(id), conta:id}))));
+  if (row.cmv) meses.forEach(i => (row.tipos || TIPOS_CMV).forEach(t => { const x = cmvMes(DREF.ano, i, t); if (!x.cmv) return;
+    its.push({v:row.res ? -x.cmv : x.cmv, conta:({insumos:'cmv_ins', bebidas:'cmv_beb', embalagens:'cmv_emb'})[t], cmvRef:t + ':' + i, l:{competencia:`${DREF.ano}-${pad(i + 1)}-01`, pagoEm:`${DREF.ano}-${pad(i + 1)}-01`, desc:`CMV ${NOME_TIPO[t]} · ${MESES_L[i]}`, pessoa:x.temContagem ? 'estoque inicial + compras − estoque final' : 'compras pagas no mês (sem contagem de estoque)', status:'cmv'}}); }));
   its.sort((a, b) => ((a.l.competencia || '') < (b.l.competencia || '') ? -1 : 1));
   const tot = its.reduce((s, x) => s + x.v, 0); const caixa = DREF.reg === 'caixa';
   const nomeC = id => ({_descConcedido:'Descontos concedidos', _jurosRec:'Juros recebidos', _descObtido:'Descontos obtidos', _juros:'Juros/multas pagos', d_taxas:'Taxas de cartões e vouchers'})[id] || nomeConta(id);
   abrirModal(`<div class="mh"><h3>${row.label.replace(/&nbsp;/g, '').replace(/^\([^)]*\)\s*/, '')}</h3><button class="btn sm ghost" data-a="fecharModal">✕</button></div><div class="mb">
     <p class="small muted" style="margin-top:0">DRE · ${mi === 'T' ? esc(rotuloPer(DREF.per, DREF.ano)) : MESES_L[+mi] + '/' + DREF.ano} · ${caixa ? 'regime de caixa (data da baixa)' : 'por competência'}</p>
-    ${its.length ? `<div class="tw"><table class="t"><thead><tr><th>${caixa ? 'Baixa' : 'Competência'}</th><th>Descrição</th><th>Conta</th><th>Situação</th><th class="r">Valor</th></tr></thead><tbody>${its.map(x => `<tr><td class="num">${dataBR(caixa ? x.l.pagoEm : x.l.competencia)}</td><td><b>${esc(x.l.desc || '')}</b><div class="small muted">${esc([x.l.pessoa, x.l.doc, x.l.parcela ? 'parc. ' + x.l.parcela : ''].filter(Boolean).join(' · '))}</div></td><td class="small">${esc(nomeC(x.conta))}</td><td>${x.l.status === 'pago' ? '<span class="chip ok">' + (x.l.tipo === 'P' ? 'pago' : 'recebido') + '</span>' : '<span class="chip aberta">em aberto</span>'}</td><td class="r num">${brl(x.v)}</td></tr>`).join('')}<tr><td colspan="4"><b>Total</b></td><td class="r num"><b>${brl(tot)}</b></td></tr></tbody></table></div>` : '<div class="empty">Sem lançamentos.</div>'}</div>`, 'wide');
+    ${its.length ? `<div class="tw"><table class="t"><thead><tr><th>${caixa ? 'Baixa' : 'Competência'}</th><th>Descrição</th><th>Conta</th><th>Situação</th><th class="r">Valor</th></tr></thead><tbody>${its.map(x => `<tr><td class="num">${dataBR(caixa ? x.l.pagoEm : x.l.competencia)}</td><td><b>${esc(x.l.desc || '')}</b><div class="small muted">${esc([x.l.pessoa, x.l.doc, x.l.parcela ? 'parc. ' + x.l.parcela : ''].filter(Boolean).join(' · '))}</div></td><td class="small">${esc(nomeC(x.conta))}</td><td>${x.cmvRef ? `<button class="btn sm" data-a="cmvDet" data-id="${x.cmvRef}">ver cálculo</button>` : x.l.status === 'pago' ? '<span class="chip ok">' + (x.l.tipo === 'P' ? 'pago' : 'recebido') + '</span>' : '<span class="chip aberta">em aberto</span>'}</td><td class="r num" style="${x.v < 0 ? 'color:var(--red)' : ''}">${brl(x.v)}</td></tr>`).join('')}<tr><td colspan="4"><b>Total</b></td><td class="r num"><b>${brl(tot)}</b></td></tr></tbody></table></div>` : '<div class="empty">Sem lançamentos.</div>'}</div>`, 'wide');
 }
 
 /* ============================== FLUXO DE CAIXA (como no Truckcar) ============================== */
@@ -1931,6 +1940,8 @@ function htmlConfigFin(){
     <button type="button" class="btn sm" id="addBanco">+ Conta bancária</button>
     <h3 style="font-size:17px;margin:18px 0 6px">Formas de recebimento</h3><p class="small muted" style="margin-top:0">Taxa da maquininha/voucher e em quantos dias o dinheiro cai. Prazo 0 = entra na hora (dinheiro, PIX).</p>
     <div class="tw"><table class="t"><thead><tr><th>Forma</th><th>Taxa (%)</th><th>Prazo (dias)</th><th>Cai na conta</th></tr></thead><tbody>${FORMAS.map(fm => { const c = f.formas[fm] || {}; const k = formaKey(fm); return `<tr><td><b>${fm}</b></td><td><input class="inp" style="width:90px" name="fm.${k}.taxa" inputmode="decimal" autocomplete="off" value="${n2(c.taxa || 0)}"></td><td><input class="inp" style="width:80px" name="fm.${k}.prazo" inputmode="numeric" value="${c.prazo || 0}"></td><td><select class="inp" name="fm.${k}.banco">${optsBancos(c.banco || 'banco')}</select></td></tr>`; }).join('')}</tbody></table></div>
+    <h3 style="font-size:17px;margin:18px 0 6px">CMV na DRE</h3>
+    <label class="f" style="max-width:520px">Como calcular o CMV<select name="cmvModo"><option value="compras" ${f.cmvModo !== 'estoque' ? 'selected' : ''}>Pelas compras (Insumos + Bebidas + Embalagens lançados no período)</option><option value="estoque" ${f.cmvModo === 'estoque' ? 'selected' : ''}>Pelo estoque (estoque inicial + compras − estoque final da contagem)</option></select><span class="small muted">Use “pelo estoque” quando as contagens de inventário do fim do mês estiverem em dia.</span></label>
     <h3 style="font-size:17px;margin:18px 0 6px">Fichas técnicas: meta e deduções</h3><p class="small muted" style="margin-top:0">Usados no CMV % e na margem líquida de cada prato (mesma lógica da planilha de fichas).</p>
     <div class="grid3"><label class="f">Meta de CMV (%)<input name="metaCMV" inputmode="decimal" autocomplete="off" value="${n2(f.metaCMV)}"></label><label class="f">Impostos sobre venda (%)<input name="ded.impostos" inputmode="decimal" autocomplete="off" value="${n2(f.ded.impostos)}"></label><label class="f">Taxas de cartão (%)<input name="ded.cartao" inputmode="decimal" autocomplete="off" value="${n2(f.ded.cartao)}"></label></div>
     <div class="grid3"><label class="f">Comissão de apps (%)<input name="ded.apps" inputmode="decimal" autocomplete="off" value="${n2(f.ded.apps)}"></label><label class="f">Outras variáveis (%)<input name="ded.outras" inputmode="decimal" autocomplete="off" value="${n2(f.ded.outras)}"></label><label class="f">Despesas fixas (rateio %)<input name="ded.fixas" inputmode="decimal" autocomplete="off" value="${n2(f.ded.fixas)}"></label></div>
@@ -1947,7 +1958,7 @@ function ligarConfigFin(){
   F.onsubmit = async e => { e.preventDefault(); const fd = new FormData(F); const g = k => fd.get(k);
     const bancos = []; F.querySelectorAll('[data-bi]').forEach(el => { const i = el.dataset.bi; const nome = (g(`b${i}.nome`) || '').trim(); if (nome) bancos.push({id:g(`b${i}.id`), nome, saldoInicial:r2(num(g(`b${i}.saldo`))), dataSaldo:g(`b${i}.data`) || ''}); });
     const formas = {}; FORMAS.forEach(fm => { const k = formaKey(fm); formas[fm] = {taxa:num(g(`fm.${k}.taxa`)), prazo:Math.max(0, parseInt(g(`fm.${k}.prazo`)) || 0), banco:g(`fm.${k}.banco`)}; });
-    const d = {bancos, formas, metaCMV:num(g('metaCMV')), ded:{impostos:num(g('ded.impostos')), cartao:num(g('ded.cartao')), apps:num(g('ded.apps')), outras:num(g('ded.outras')), fixas:num(g('ded.fixas'))}, atualizadoEm:agora()};
+    const d = {bancos, formas, cmvModo:g('cmvModo') || 'compras', metaCMV:num(g('metaCMV')), ded:{impostos:num(g('ded.impostos')), cartao:num(g('ded.cartao')), apps:num(g('ded.apps')), outras:num(g('ded.outras')), fixas:num(g('ded.fixas'))}, atualizadoEm:agora()};
     V.dirty = false; await gravar([{op:'set', col:'config', id:'financeiro', data:d}], 'Financeiro salvo'); };
 }
 async function backup(){
