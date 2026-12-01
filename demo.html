@@ -106,7 +106,7 @@ table.t{width:100%;border-collapse:collapse;font-size:14px}
 table.t th{font-family:var(--f-d);font-size:13px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);background:var(--surface-2);white-space:nowrap}
 table.t td{padding:9px 10px;border-bottom:1px solid #EFEAE3;vertical-align:middle}
 table.t td.r,table.t th.r{text-align:right}
-tr.gdrop td{box-shadow:inset 0 3px 0 var(--red)} td.pl-acts .btn{padding:4px 8px;min-height:30px} td.pl-acts .btn+.btn{margin-left:2px} .card.gdrop{outline:2px dashed var(--red);outline-offset:2px}
+tr.gdrop td{box-shadow:inset 0 3px 0 var(--red)} .msd-o{display:flex;gap:8px;align-items:center;padding:7px 8px;border-radius:6px;cursor:pointer;font-size:14px;white-space:nowrap} .msd-o:hover{background:var(--surface-2)} .msd-o input{width:17px;height:17px;accent-color:var(--red)} td.pl-acts .btn{padding:4px 8px;min-height:30px} td.pl-acts .btn+.btn{margin-left:2px} .card.gdrop{outline:2px dashed var(--red);outline-offset:2px}
 /* Resumo CMV: leitura mais forte */
 table.cmvt td{color:var(--ink);font-size:15px}
 table.cmvt td.num{font-weight:600}
@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.16.2";
+const VERSAO = "3.17.0";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -564,6 +564,23 @@ document.addEventListener('mouseup', e => { const t = e.target; if (t && t._selO
 /* carrinhos ainda não enviados também ficam guardados no aparelho (não se perdem ao atualizar a página) */
 let CART_U = null;
 function cartSync(){ try { const k = 'epo_cart_' + U.uid; if (CART_U !== U.uid) { CART_U = U.uid; Object.keys(CART).forEach(x => delete CART[x]); Object.assign(CART, JSON.parse(localStorage.getItem(k) || '{}')); } else { const lim = {}; Object.keys(CART).forEach(x => { if (CART[x] && CART[x].length) lim[x] = CART[x]; }); localStorage.setItem(k, JSON.stringify(lim)); } } catch {} }
+/* ===== caixa de seleção com quadradinhos (várias opções) + "Todas" — padrão das telas de consulta ===== */
+const MSD = {}; let MSD_ABERTO = null;
+function msDrop(id, opts, sel, onSet, todas = 'Todas', largura = 230){
+  MSD[id] = {opts, onSet}; const s = new Set(sel || []); const all = !s.size || s.size >= opts.length;
+  const rot = all ? todas : s.size === 1 ? ((opts.find(o => o[0] === [...s][0]) || [])[1] || '1 selecionada') : `${s.size} selecionadas`;
+  return `<div class="msd" data-msd="${id}" style="position:relative;min-width:${largura}px"><button type="button" class="inp msd-b" data-msb="${id}" title="Clique para escolher uma ou mais opções" style="width:100%;text-align:left;display:flex;align-items:center;gap:8px;cursor:pointer;${all ? '' : 'border-color:var(--red);font-weight:600'}"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(rot)}</span><span>▾</span></button>
+  ${MSD_ABERTO === id ? `<div class="msd-p" style="position:absolute;z-index:40;top:calc(100% + 4px);left:0;min-width:100%;max-height:320px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.14);padding:6px">
+    <label class="msd-o"><input type="checkbox" data-mso="${id}" value="__all" ${all ? 'checked' : ''}> <b>${esc(todas)}</b></label>
+    ${opts.map(([v, t]) => `<label class="msd-o"><input type="checkbox" data-mso="${id}" value="${esc(v)}" ${!all && s.has(v) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div>` : ''}</div>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-msb]'); if (b) { e.preventDefault(); MSD_ABERTO = MSD_ABERTO === b.dataset.msb ? null : b.dataset.msb; render(); return; }
+  if (MSD_ABERTO && !(e.target.closest && e.target.closest('.msd'))) { MSD_ABERTO = null; render(); } }, true);
+document.addEventListener('change', e => { const el = e.target; if (!(el.dataset && el.dataset.mso)) return; e.stopPropagation(); const id = el.dataset.mso; const m = MSD[id]; if (!m) return;
+  let sel; if (el.value === '__all') sel = []; else { sel = [...document.querySelectorAll(`[data-mso="${id}"]:checked`)].map(x => x.value).filter(v => v !== '__all'); if (sel.length >= m.opts.length) sel = []; }
+  m.onSet(sel); render(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && MSD_ABERTO) { MSD_ABERTO = null; render(); } });
+const msTxt = (opts, sel, todas = 'Todas') => !sel || !sel.length ? todas : sel.map(v => (opts.find(o => o[0] === v) || [, v])[1]).join(', ');
 function render(){
   if (!U || $('#app').classList.contains('hide')) return;
   cartSync();
@@ -1320,24 +1337,26 @@ function opsReceitaVenda(c, f, its){
 
 /* ============================== CONTAS A PAGAR / RECEBER ============================== */
 /* filtro de período do contas a pagar / receber: mesma estrutura da DRE e do fluxo (ano + mês/trimestre/semestre/ano/de-até) */
-const novoPerL = () => { const m = new Date().getMonth(); return {ano:new Date().getFullYear(), per:{tipo:'mes', mes:m, tri:Math.floor(m / 3), sem:Math.floor(m / 6), de:0, ate:m}}; };
+const novoPerL = () => { const m = new Date().getMonth(); return {ano:new Date().getFullYear(), per:{tipo:'mes', mes:m, tri:Math.floor(m / 3), sem:Math.floor(m / 6), de:0, ate:m}, st:['abertos'], formas:[], contas:[]}; };
 const LFILT = {P:novoPerL(), R:novoPerL()};
 const LF = () => LFILT[V.view === 'pagar' ? 'P' : 'R'];
 function faixaDatas(F){ const [a, b] = faixa(F.per); const z = n => String(n + 1).padStart(2, '0'); return [`${F.ano}-${z(a)}-01`, `${F.ano}-${z(b)}-31`]; }
 function filtroLanc(tipo){
-  const p = V.p; const st = p.st || 'abertos'; const b = semAcento(p.busca || ''); const [ini, fim] = faixaDatas(LFILT[tipo]);
+  const p = V.p; const F = LFILT[tipo]; const b = semAcento(p.busca || ''); const [ini, fim] = faixaDatas(F);
+  const entre = d => (d || '') >= ini && (d || '') <= fim;
+  const COND = {abertos:x => x.status !== 'pago' && (x.vencimento || '') <= fim, vencidos:x => stLanc(x) === 'vencido', pagos:x => x.status === 'pago' && entre(x.pagoEm), comp:x => entre(x.competencia), mes:x => entre(x.vencimento)};
   let l = S.lancamentos.filter(x => x.tipo === tipo);
-  if (st === 'abertos') l = l.filter(x => x.status !== 'pago' && (x.vencimento || '') <= fim);
-  else if (st === 'vencidos') l = l.filter(x => stLanc(x) === 'vencido');
-  else if (st === 'pagos') l = l.filter(x => x.status === 'pago' && (x.pagoEm || '') >= ini && (x.pagoEm || '') <= fim);
-  else if (st === 'comp') l = l.filter(x => (x.competencia || '') >= ini && (x.competencia || '') <= fim);
-  else l = l.filter(x => (x.vencimento || '') >= ini && (x.vencimento || '') <= fim);
+  if (F.st.length) l = l.filter(x => F.st.some(k => COND[k] && COND[k](x))); /* várias situações: mostra o que atende qualquer uma */
+  if (F.formas.length) l = l.filter(x => F.formas.includes(x.forma || '(sem forma)'));
+  if (F.contas.length) l = l.filter(x => F.contas.includes(x.origem === 'venda' ? '_venda' : x.conta));
   if (b) l = l.filter(x => semAcento([x.desc, x.pessoa, nomeConta(x.conta), x.doc, x.forma].join(' ')).includes(b));
   return l.sort((a, b2) => (a.vencimento || '') < (b2.vencimento || '') ? -1 : 1);
 }
 const OPC_ST = P => [['abertos', P ? 'Em aberto (até o fim do período)' : 'A receber (até o fim do período)'], ['mes', 'Vencimento no período'], ['pagos', P ? 'Pagos no período' : 'Recebidos no período'], ['comp', 'Competência no período'], ['vencidos', 'Todos os vencidos']];
 function telaLanc(tipo){
-  const P = tipo === 'P'; const p = V.p; const st = p.st || 'abertos'; const F = LFILT[tipo];
+  const P = tipo === 'P'; const p = V.p; const F = LFILT[tipo];
+  const doTipo = S.lancamentos.filter(x => x.tipo === tipo); const optF = [...new Set([...(P ? FORMAS_PAG : FORMAS), ...doTipo.map(x => x.forma || '(sem forma)')])].sort((a, c) => a.localeCompare(c, 'pt-BR')).map(v => [v, v]);
+  const optC = [...(P ? [] : [['_venda', 'Vendas (fechamento do caixa)']]), ...PLANO().filter(g => SECOES[g.secao] && SECOES[g.secao].nat === (P ? 'P' : 'R')).flatMap(g => g.contas.map(c => [c.id, c.nome + ' · ' + g.nome]))].filter((o, i, a) => a.findIndex(k => k[0] === o[0]) === i).sort((a, c) => a[1].localeCompare(c[1], 'pt-BR'));
   const l = filtroLanc(tipo);
   const ys = new Set(S.lancamentos.filter(x => x.tipo === tipo).flatMap(x => [x.vencimento, x.competencia, x.pagoEm]).map(d => +(d || '').slice(0, 4)).filter(Boolean)); ys.add(new Date().getFullYear()); ys.add(F.ano);
   const lbl = t => `<div class="small muted" style="font-weight:600;margin-bottom:4px">${t}</div>`;
@@ -1349,9 +1368,11 @@ function telaLanc(tipo){
   <div class="card pad no-print" style="margin-bottom:14px"><div class="row" style="gap:16px;align-items:flex-end">
     <div>${lbl('Ano')}<select class="inp" id="lAno">${[...ys].sort().map(y => `<option ${y === F.ano ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
     ${periodoUI(F.per).replace(/data-a="dPer"/g, 'data-a="lPer"').replace('id="dDe"', 'id="lDe"').replace('id="dAte"', 'id="lAte"').replace('id="dIdx"', 'id="lIdx"')}
-    <div>${lbl('Situação')}<select class="inp" id="lSt">${OPC_ST(P).map(([k, t]) => `<option value="${k}" ${st === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div>${lbl('Situação')}${msDrop('lSt' + tipo, OPC_ST(P), F.st, v => F.st = v, 'Todas as situações', 240)}</div>
+    <div>${lbl(P ? 'Forma de pagamento' : 'Forma de recebimento')}${msDrop('lFm' + tipo, optF, F.formas, v => F.formas = v, 'Todas as formas', 190)}</div>
+    <div>${lbl('Conta do plano')}${msDrop('lCt' + tipo, optC, F.contas, v => F.contas = v, 'Todas as contas', 220)}</div>
     <div>${lbl('Buscar')}<input class="inp" id="lBusca" data-in="busca" value="${esc(p.busca || '')}" placeholder="Descrição, fornecedor, doc…" style="width:200px"></div></div>
-    <div class="small muted" style="margin-top:8px">${esc(rotuloPer(F.per, F.ano))} · ${esc((OPC_ST(P).find(o => o[0] === st) || [])[1] || '')}</div></div>
+    <div class="small muted" style="margin-top:8px">${esc(rotuloPer(F.per, F.ano))} · ${esc(msTxt(OPC_ST(P), F.st, 'Todas as situações'))}${F.formas.length ? ' · ' + esc(F.formas.join(', ')) : ''}${F.contas.length ? ' · ' + esc(msTxt(optC, F.contas)) : ''}</div></div>
   <div class="sec-h"><h2>${P ? 'Contas a pagar' : 'Contas a receber'}</h2><span class="sp"></span>
     ${P ? `<button class="btn dark" data-a="xmlNF">Importar XML da NF-e</button><input type="file" id="fileXml" accept=".xml,text/xml,application/xml" multiple class="hide">` : ''}<button class="btn pri" data-a="novoLanc" data-id="${tipo}">+ ${P ? 'Nova conta a pagar' : 'Novo recebimento'}</button></div>
   ${!P ? `<p class="small muted" style="margin:-4px 0 12px">As vendas entram sozinhas aqui, uma linha por forma de pagamento por dia, quando o caixa confirma o recebimento no fechamento. Dinheiro e PIX já entram recebidos; cartões e vales ficam a receber até cair no banco.</p>` : ''}
@@ -1697,12 +1718,12 @@ function dreDrill(ref){
 }
 
 /* ============================== FLUXO DE CAIXA (como no Truckcar) ============================== */
-const FXF = {ano:new Date().getFullYear(), vis:'mensal', mes:new Date().getMonth(), per:{tipo:'ano', mes:new Date().getMonth(), tri:Math.floor(new Date().getMonth() / 3), sem:Math.floor(new Date().getMonth() / 6), de:0, ate:new Date().getMonth()}, prev:false, soMov:true, banco:'', abertos:{}};
+const FXF = {ano:new Date().getFullYear(), vis:'mensal', mes:new Date().getMonth(), per:{tipo:'ano', mes:new Date().getMonth(), tri:Math.floor(new Date().getMonth() / 3), sem:Math.floor(new Date().getMonth() / 6), de:0, ate:new Date().getMonth()}, prev:false, soMov:true, bancos:[], abertos:{}};
 const DSEM = ['dom','seg','ter','qua','qui','sex','sáb'];
-function movFluxo(l){ if (FXF.banco && (l.contaBanco || 'banco') !== FXF.banco) return null;
+function movFluxo(l){ if (FXF.bancos.length && !FXF.bancos.includes(l.contaBanco || 'banco')) return null;
   if (l.status === 'pago' && l.pagoEm) return {data:l.pagoEm, v:liquidoLanc(l), prev:false};
   if (FXF.prev) { const h = hoje(); return {data:l.vencimento < h ? h : l.vencimento, v:liquidoLanc(l), prev:true}; } return null; }
-const saldoInicialBancos = () => FIN().bancos.filter(b => !FXF.banco || b.id === FXF.banco).reduce((s, b) => s + (+b.saldoInicial || 0), 0);
+const saldoInicialBancos = () => FIN().bancos.filter(b => !FXF.bancos.length || FXF.bancos.includes(b.id)).reduce((s, b) => s + (+b.saldoInicial || 0), 0);
 const grupoLanc = l => { const x = PIDX()[l.conta]; return x ? {sec:x.secao, gid:x.g.id, gnome:x.g.nome} : {sec:'_sem', gid:'_sem', gnome:'Sem categoria'}; };
 let FX_ROWS = [];
 function fluxoTopo(){
@@ -1713,7 +1734,7 @@ function fluxoTopo(){
     <div>${lbl('Ano')}<select class="inp" id="fxAno">${[...anos].sort().map(y => `<option ${y === F.ano ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
     <div>${lbl('Visão')}<div class="row" style="gap:6px">${b(F.vis === 'mensal', 'fxVis', 'mensal', 'Mensal')}${b(F.vis === 'diario', 'fxVis', 'diario', 'Diária')}</div></div>
     ${F.vis === 'diario' ? `<div>${lbl('Mês')}<select class="inp" id="fxMes">${MESES_L.map((m, i) => `<option value="${i}" ${i === F.mes ? 'selected' : ''}>${m}</option>`).join('')}</select></div>` : periodoUI(F.per).replace(/data-a="dPer"/g, 'data-a="fxPer"').replace('id="dDe"', 'id="fxDe"').replace('id="dAte"', 'id="fxAte"').replace('id="dIdx"', 'id="fxIdx"')}
-    <div>${lbl('Conta bancária')}<select class="inp" id="fxBanco"><option value="">Todas</option>${FIN().bancos.map(k => `<option value="${k.id}" ${k.id === F.banco ? 'selected' : ''}>${esc(k.nome)}</option>`).join('')}</select></div></div>
+    <div>${lbl('Conta bancária')}${msDrop('fxBancos', FIN().bancos.map(k => [k.id, k.nome]), F.bancos, v => F.bancos = v, 'Todas as contas', 200)}</div></div>
     <div class="row mt" style="gap:12px">${b(!F.prev, 'fxPrev', '0', 'Realizado')}${b(F.prev, 'fxPrev', '1', 'Realizado + previsto')}
       ${F.vis === 'diario' ? `<label class="row small" style="gap:6px"><input type="checkbox" id="fxSoMov" ${F.soMov ? 'checked' : ''} style="accent-color:var(--red)"> Mostrar só dias com movimento</label>` : `<button class="btn sm" data-a="fxTudo">${Object.keys(F.abertos).length ? 'Recolher grupos' : 'Abrir todos os grupos'}</button>`}
       <span class="sp"></span><button class="btn sm" data-a="imprimir">Imprimir</button></div></div>`;
@@ -2611,7 +2632,7 @@ function porFornecedor(compras){ const m = new Map();
   return [...m.values()].map(g => Object.assign(g, {media:g.soma / g.n})).sort((a, b) => a.ult.preco - b.ult.preco); }
 
 /* ---------- tela ---------- */
-const novoPerRC = () => { const m = new Date().getMonth(); return {ano:new Date().getFullYear(), per:{tipo:'ano', mes:m, tri:Math.floor(m / 3), sem:Math.floor(m / 6), de:0, ate:m}, cat:'', busca:'', soPer:false}; };
+const novoPerRC = () => { const m = new Date().getMonth(); return {ano:new Date().getFullYear(), per:{tipo:'ano', mes:m, tri:Math.floor(m / 3), sem:Math.floor(m / 6), de:0, ate:m}, cats:[], busca:'', soPer:false}; };
 const RCF = novoPerRC();
 const REGEX_COMPRA = /material|descart|limpez|escrit|utens|embalag|uniform|epi|equipament|g[aá]s|insumo|bebida|mercadoria/i;
 function contasCompra(hist){ const ids = new Set(); PLANO().forEach(g => g.contas.forEach(c => { if (g.secao === 'cmv' && !/perda/i.test(c.nome)) ids.add(c.id); else if (g.secao === 'desp_op' && REGEX_COMPRA.test(semAcento(c.nome))) ids.add(c.id); }));
@@ -2632,7 +2653,7 @@ R.relcompras = () => {
   let its = hist.map(it => Object.assign({}, it, {ate:it.compras.filter(e => !e.data || e.data <= fim)})).filter(it => it.ate.length);
   if (F.soPer) its = its.filter(it => it.ate.some(e => e.data >= ini && e.data <= fim));
   const catsIt = [...new Set(its.map(it => it.conta))].filter(Boolean).sort((a, b2) => nomeConta(a).localeCompare(nomeConta(b2), 'pt-BR'));
-  if (F.cat) its = its.filter(it => it.conta === F.cat);
+  if (F.cats.length) its = its.filter(it => F.cats.includes(it.conta));
   if (b) its = its.filter(it => semAcento(it.nome + ' ' + it.compras.map(e => e.forn).join(' ')).includes(b));
   its.sort((a, b2) => nomeConta(a.conta).localeCompare(nomeConta(b2.conta), 'pt-BR') || a.nome.localeCompare(b2.nome, 'pt-BR'));
   const altas = its.filter(it => it.ate.length > 1 && it.ate[0].preco > it.ate[1].preco + 0.004).length;
@@ -2655,10 +2676,10 @@ R.relcompras = () => {
     <div class="card kpi"><small>Itens acompanhados</small><b class="num">${its.length}</b><span class="small muted">com preço registrado</span></div>
     <div class="card kpi"><small>Itens que subiram</small><b class="num" style="${altas ? 'color:var(--red)' : ''}">${altas}</b><span class="small muted">última compra × anterior</span></div></div>
   <div class="grid2" style="gap:14px;align-items:start">
-    <div><div class="sec-h"><h2>Compras por categoria</h2></div><div class="card tw">${ordC.length ? `<table class="t cmvt"><thead><tr><th>Categoria (plano de contas)</th><th class="r">Compras</th><th class="r">Fornec.</th><th class="r">Total</th><th class="r">%</th></tr></thead><tbody>${ordC.map(g => `<tr style="cursor:pointer" data-a="rcCat" data-id="${g.conta}"><td><b>${esc(nomeConta(g.conta))}</b>${F.cat === g.conta ? ' <span class="chip info">filtrado</span>' : ''}</td><td class="r num">${g.notas.size}</td><td class="r num">${g.forn.size}</td><td class="r num">${brl(g.v)}</td><td class="r num">${tot ? n2(g.v / tot * 100) + '%' : ''}</td></tr>`).join('')}<tr><td><b>Total</b></td><td></td><td></td><td class="r num"><b>${brl(tot)}</b></td><td class="r num">100%</td></tr></tbody></table>` : '<div class="empty">Nenhuma compra lançada no período.</div>'}</div></div>
+    <div><div class="sec-h"><h2>Compras por categoria</h2></div><div class="card tw">${ordC.length ? `<table class="t cmvt"><thead><tr><th>Categoria (plano de contas)</th><th class="r">Compras</th><th class="r">Fornec.</th><th class="r">Total</th><th class="r">%</th></tr></thead><tbody>${ordC.map(g => `<tr style="cursor:pointer" data-a="rcCat" data-id="${g.conta}"><td><b>${esc(nomeConta(g.conta))}</b>${F.cats.includes(g.conta) ? ' <span class="chip info">filtrado</span>' : ''}</td><td class="r num">${g.notas.size}</td><td class="r num">${g.forn.size}</td><td class="r num">${brl(g.v)}</td><td class="r num">${tot ? n2(g.v / tot * 100) + '%' : ''}</td></tr>`).join('')}<tr><td><b>Total</b></td><td></td><td></td><td class="r num"><b>${brl(tot)}</b></td><td class="r num">100%</td></tr></tbody></table>` : '<div class="empty">Nenhuma compra lançada no período.</div>'}</div></div>
     <div><div class="sec-h"><h2>Compras por fornecedor</h2></div><div class="card tw">${ordF.length ? `<table class="t cmvt"><thead><tr><th>Fornecedor</th><th class="r">Compras</th><th class="r">Total</th><th class="r">%</th></tr></thead><tbody>${ordF.map(g => `<tr><td><b>${esc(g.nome)}</b><div class="small muted">${esc([...g.contas].join(', '))}</div></td><td class="r num">${g.notas.size}</td><td class="r num">${brl(g.v)}</td><td class="r num">${tot ? n2(g.v / tot * 100) + '%' : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">—</div>'}</div></div></div>
   <div class="sec-h mt"><h2>Últimas 3 compras de cada item</h2></div>
-  <div class="row no-print" style="gap:8px;margin:-4px 0 10px;flex-wrap:wrap"><button class="btn sm ${!F.cat ? 'dark' : ''}" data-a="rcCat" data-id="">Todas</button>${catsIt.map(c => `<button class="btn sm ${F.cat === c ? 'dark' : ''}" data-a="rcCat" data-id="${c}">${esc(nomeConta(c))}</button>`).join('')}
+  <div class="row no-print" style="gap:8px;margin:-4px 0 10px;flex-wrap:wrap;align-items:center"><span class="small muted">Categorias:</span>${msDrop('rcCats', catsIt.map(c => [c, nomeConta(c)]), F.cats, v => F.cats = v, 'Todas as categorias', 240)}
     <span class="sp"></span><label class="row small" style="gap:6px"><input type="checkbox" id="rcSoPer" ${F.soPer ? 'checked' : ''} style="accent-color:var(--red)"> Só itens comprados no período</label><input class="inp" id="rcBusca" data-in="rcbusca" value="${esc(F.busca)}" placeholder="Buscar item ou fornecedor…" style="width:220px"></div>
   <p class="small muted" style="margin:-4px 0 10px">Preço sempre por kg, litro ou unidade (já convertido da embalagem da nota). Clique num item para ver todas as compras e o comparativo entre fornecedores.</p>
   <div class="card tw">${its.length ? `<table class="t cmvt"><thead><tr><th>Item</th><th>Última compra</th><th>Penúltima</th><th>Antepenúltima</th><th class="r">Média (3)</th><th class="r">Variação</th><th>Melhor fornecedor</th></tr></thead><tbody>${linhas}</tbody></table>` : `<div class="empty"><b>Nenhum item com preço registrado</b>Os preços entram aqui quando você importa o XML da nota, lança os “Itens da compra” no contas a pagar ou lê uma nota pela foto.</div>`}</div>`;
@@ -2679,7 +2700,7 @@ function modalItemCompras(ref){
    RANKING DE RENTABILIDADE · CURVA ABC
    Vendas reais do período (comandas fechadas) × custo das fichas técnicas.
    ====================================================================== */
-const novoPerRK = () => { const m = new Date().getMonth(); return {ano:new Date().getFullYear(), per:{tipo:'mes', mes:m, tri:Math.floor(m / 3), sem:Math.floor(m / 6), de:0, ate:m}, base:'fat', todos:true, cat:'', grafTodos:false, ord:{k:'cmv', d:-1}, chave:'', dados:null, carregando:false, erro:''}; };
+const novoPerRK = () => { const m = new Date().getMonth(); return {ano:new Date().getFullYear(), per:{tipo:'mes', mes:m, tri:Math.floor(m / 3), sem:Math.floor(m / 6), de:0, ate:m}, base:'fat', todos:true, cats:[], grafTodos:false, ord:{k:'cmv', d:-1}, chave:'', dados:null, carregando:false, erro:''}; };
 const RKF = novoPerRK();
 async function rkCarregar(){
   const [ini, fim] = faixaDatas(RKF); const k = ini + '|' + fim; if (RKF.carregando || RKF.chave === k) return;
@@ -2719,14 +2740,14 @@ R.ranking = () => {
   const acima = l.filter(x => x.acima), fatAcima = r2(acima.reduce((s, x) => s + x.fat, 0));
   const prior = acima.filter(x => x.abc === 'A').sort((a, b) => b.fat - a.fat);
   const cats = [...new Set(l.map(x => x.cat).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  let rk = l.filter(x => !x.semCusto && (F.todos || x.q > 0)); if (F.cat) rk = rk.filter(x => x.cat === F.cat);
+  let rk = l.filter(x => !x.semCusto && (F.todos || x.q > 0)); if (F.cats.length) rk = rk.filter(x => F.cats.includes(x.cat));
   const ok = F.ord.k, od = F.ord.d, abcN = c => ({A:1, B:2, C:3})[c] || 4;
   rk.sort((a, b) => { const va = ok === 'nome' ? a.nome : ok === 'abc' ? abcN(a.abc) : ok === 'sug' ? (a.acima ? a.sug : 0) : (+a[ok] || 0), vb = ok === 'nome' ? b.nome : ok === 'abc' ? abcN(b.abc) : ok === 'sug' ? (b.acima ? b.sug : 0) : (+b[ok] || 0);
     const r = typeof va === 'string' ? va.localeCompare(vb, 'pt-BR') : va - vb; return (r || (b.cmv - a.cmv)) * (r ? od : 1); });
   const th = (k, t, r) => `<th class="${r ? 'r' : ''}" data-a="rkOrd" data-id="${k}" style="cursor:pointer;user-select:none;white-space:nowrap${ok === k ? ';color:var(--ink)' : ''}" title="Clique para ordenar">${t} ${ok === k ? (od < 0 ? '▼' : '▲') : '<span style="opacity:.35">⇅</span>'}</th>`;
   const semCusto = l.filter(x => x.semCusto && x.q > 0);
   const chipABC = c => c === 'A' ? '<span class="chip" style="background:#1F6F43;color:#fff">A</span>' : c === 'B' ? '<span class="chip" style="background:#E9B949;color:#3B2A00">B</span>' : c === 'C' ? '<span class="chip neu">C</span>' : '<span class="chip neu">—</span>';
-  const pool = S.produtos.filter(p => p.ativo !== false).map(p => { const v = l.find(x => x.p && x.p.id === p.id); if (v) return v; const c = +custoProduto(p).custo || 0, pr = +p.preco || 0; return {p, nome:p.nome, cat:p.categoria || '', q:0, custo:c, preco:pr, cmv:pr && c ? c / pr : 0, acima:c > 0 && pr > 0 && c / pr > meta, abc:'—', semCusto:!c}; }).filter(x => !x.semCusto && x.cmv > 0 && (!F.cat || x.cat === F.cat)).sort((a, b) => b.cmv - a.cmv);
+  const pool = S.produtos.filter(p => p.ativo !== false).map(p => { const v = l.find(x => x.p && x.p.id === p.id); if (v) return v; const c = +custoProduto(p).custo || 0, pr = +p.preco || 0; return {p, nome:p.nome, cat:p.categoria || '', q:0, custo:c, preco:pr, cmv:pr && c ? c / pr : 0, acima:c > 0 && pr > 0 && c / pr > meta, abc:'—', semCusto:!c}; }).filter(x => !x.semCusto && x.cmv > 0 && (!F.cats.length || F.cats.includes(x.cat))).sort((a, b) => b.cmv - a.cmv);
   const top = F.grafTodos ? pool : pool.slice(0, 15); const maxC = Math.max(meta * 1.6, ...top.map(x => x.cmv), 0.01);
   const barras = top.map((x, k) => `<div style="display:grid;grid-template-columns:28px minmax(160px,320px) 1fr 70px 46px;gap:10px;align-items:center;margin:6px 0">
       <div class="small muted num" style="text-align:right">${k + 1}º</div>
@@ -2743,7 +2764,7 @@ R.ranking = () => {
     <div class="card kpi"><small>Pratos acima da meta</small><b class="num" style="${acima.length ? 'color:var(--red)' : ''}">${acima.length}</b><span class="small muted">${fat ? n2(fatAcima / fat * 100) + '% do faturamento' : ''}</span></div></div>
   ${prior.length ? `<div class="card pad" style="margin-bottom:14px;border-left:5px solid var(--red)"><b>Atacar primeiro: curva A com CMV acima da meta</b><div class="small muted" style="margin:2px 0 8px">Vendem muito e deixam pouca margem. Ajustar preço, gramagem ou fornecedor destes itens é o que mais melhora o resultado.</div>
     <div class="row" style="gap:8px;flex-wrap:wrap">${prior.map(x => `<span class="chip err" style="font-size:13px">${esc(x.nome)} · CMV ${n2(x.cmv * 100)}% · sugerido ${brl(x.sug)}</span>`).join('')}</div></div>` : ''}
-  <div class="card pad" style="margin-bottom:14px"><div class="row" style="align-items:flex-start"><div style="flex:1"><h3 style="margin:0 0 4px;font-size:17px">Maiores CMV (menor rentabilidade)${F.cat ? ' · ' + esc(F.cat) : ''}</h3><div class="small muted" style="margin-bottom:8px">${F.grafTodos ? `Todos os ${pool.length} pratos com custo` : `Os ${top.length} piores de ${pool.length} pratos com custo`} · inclui pratos sem venda no período · linha tracejada = meta de ${n2(meta * 100)}%</div></div>
+  <div class="card pad" style="margin-bottom:14px"><div class="row" style="align-items:flex-start"><div style="flex:1"><h3 style="margin:0 0 4px;font-size:17px">Maiores CMV (menor rentabilidade)${F.cats.length ? ' · ' + esc(F.cats.join(', ')) : ''}</h3><div class="small muted" style="margin-bottom:8px">${F.grafTodos ? `Todos os ${pool.length} pratos com custo` : `Os ${top.length} piores de ${pool.length} pratos com custo`} · inclui pratos sem venda no período · linha tracejada = meta de ${n2(meta * 100)}%</div></div>
     ${pool.length > 15 ? `<button class="btn sm no-print" data-a="rkGraf">${F.grafTodos ? 'Mostrar só os 15 piores' : `Ver todos (${pool.length})`}</button>` : ''}</div>${barras || '<div class="empty">Nenhum prato com custo cadastrado.</div>'}</div>
   <div class="grid2" style="gap:14px;align-items:start;margin-bottom:14px">
     <div class="card pad"><h3 style="margin:0 0 8px;font-size:17px">Curva ABC por ${F.base === 'mar' ? 'margem bruta' : 'faturamento'}</h3>
@@ -2752,7 +2773,7 @@ R.ranking = () => {
       </div>
     <div class="card pad"><h3 style="margin:0 0 8px;font-size:17px">Vendidos sem custo cadastrado</h3>${semCusto.length ? `<div class="small muted" style="margin-bottom:8px">${semCusto.length} prato(s) ficam fora do ranking até ter ficha técnica ou custo de compra.</div><div class="row" style="gap:6px;flex-wrap:wrap">${semCusto.sort((a, b) => b.fat - a.fat).map(x => `<span class="chip neu" style="font-size:13px">${esc(x.nome)} · ${brl(x.fat)}</span>`).join('')}</div>` : '<div class="small muted">Todos os pratos vendidos têm custo. 👍</div>'}</div></div>
   <div class="sec-h"><h2>Ranking ${ok === 'cmv' && od < 0 ? 'por CMV (do pior para o melhor)' : 'de rentabilidade'}</h2><span class="sp"></span><span class="small muted no-print">Clique no título de uma coluna para ordenar</span></div>
-  <div class="row no-print" style="gap:8px;margin:-4px 0 10px;flex-wrap:wrap"><button class="btn sm ${!F.cat ? 'dark' : ''}" data-a="rkCat" data-id="">Todas</button>${cats.map(c => `<button class="btn sm ${F.cat === c ? 'dark' : ''}" data-a="rkCat" data-id="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+  <div class="row no-print" style="gap:8px;margin:-4px 0 10px;flex-wrap:wrap;align-items:center"><span class="small muted">Categorias:</span>${msDrop('rkCats', cats.map(c => [c, c]), F.cats, v => F.cats = v, 'Todas as categorias', 240)}</div>
   <div class="card tw fixo">${rk.length ? `<table class="t cmvt"><thead><tr><th class="r">#</th>${th('nome', 'Prato')}${th('abc', 'ABC')}${th('q', 'Qtde', 1)}${th('fat', 'Faturamento', 1)}${th('preco', 'Preço médio', 1)}${th('custo', 'Custo un.', 1)}${th('cmv', 'CMV', 1)}${th('mUn', 'Margem un.', 1)}${th('mTot', 'Margem total', 1)}${th('sug', 'Preço p/ meta', 1)}</tr></thead><tbody>
     ${rk.map((x, k) => `<tr><td class="r num muted">${k + 1}</td><td style="min-width:200px"><b>${esc(x.nome)}</b><div class="small muted">${esc(x.cat)}${x.q ? '' : ' · <span style="color:#7A5600">sem venda no período</span>'}</div></td><td>${chipABC(x.abc)}</td><td class="r num">${x.q || '—'}</td><td class="r num">${x.fat ? brl(x.fat) : '—'}</td><td class="r num">${brl(x.preco)}</td><td class="r num">${brl(x.custo)}</td>
       <td class="r num"><span class="cmvp ${x.acima ? 'err' : 'ok'}">${n2(x.cmv * 100)}%</span></td><td class="r num">${brl(x.mUn)}</td><td class="r num" style="${x.mTot < 0 ? 'color:var(--red)' : ''}">${x.q ? brl(x.mTot) : '—'}</td><td class="r num">${x.acima ? `<b>${brl(x.sug)}</b>` : '<span class="muted">ok</span>'}</td></tr>`).join('')}</tbody></table>`
@@ -2765,11 +2786,11 @@ const VIEWS_IMPR = ['ranking','relcompras','inventario','dre','fluxo','pagar','r
 function subtituloImpr(){
   const v = V.view;
   if (v === 'dre') return `${DREF.reg === 'caixa' ? 'Regime de caixa' : 'Regime de competência'} · ${rotuloPer(DREF.per, DREF.ano)}`;
-  if (v === 'fluxo') return `${FXF.vis === 'diario' ? 'Visão diária · ' + MESES_L[FXF.mes] + '/' + FXF.ano : 'Visão mensal · ' + rotuloPer(FXF.per, FXF.ano)} · ${FXF.prev ? 'realizado + previsto' : 'realizado'}${FXF.banco ? ' · ' + bancoNome(FXF.banco) : ''}`;
-  if (v === 'pagar' || v === 'receber') { const P = v === 'pagar'; const st = (OPC_ST(P).find(o => o[0] === (V.p.st || 'abertos')) || [])[1] || ''; return `${rotuloPer(LF().per, LF().ano)} · ${st}${V.p.busca ? ' · busca: ' + V.p.busca : ''}`; }
+  if (v === 'fluxo') return `${FXF.vis === 'diario' ? 'Visão diária · ' + MESES_L[FXF.mes] + '/' + FXF.ano : 'Visão mensal · ' + rotuloPer(FXF.per, FXF.ano)} · ${FXF.prev ? 'realizado + previsto' : 'realizado'}${FXF.bancos.length ? ' · ' + FXF.bancos.map(bancoNome).join(', ') : ''}`;
+  if (v === 'pagar' || v === 'receber') { const P = v === 'pagar'; const st = msTxt(OPC_ST(P), LF().st, 'Todas as situações') + (LF().formas.length ? ' · ' + LF().formas.join(', ') : '') + (LF().contas.length ? ' · ' + LF().contas.map(nomeConta).join(', ') : ''); return `${rotuloPer(LF().per, LF().ano)} · ${st}${V.p.busca ? ' · busca: ' + V.p.busca : ''}`; }
   if (v === 'vendas') { const de = V.p.de || diaOp(), ate = V.p.ate || de; return de === ate ? dataBR(de) : dataBR(de) + ' a ' + dataBR(ate); }
-  if (v === 'ranking') return `${rotuloPer(RKF.per, RKF.ano)} · curva ABC por ${RKF.base === 'mar' ? 'margem bruta' : 'faturamento'}${RKF.cat ? ' · ' + RKF.cat : ''}`;
-  if (v === 'relcompras') return `${rotuloPer(RCF.per, RCF.ano)}${RCF.cat ? ' · ' + nomeConta(RCF.cat) : ''}${RCF.busca ? ' · busca: ' + RCF.busca : ''}`;
+  if (v === 'ranking') return `${rotuloPer(RKF.per, RKF.ano)} · curva ABC por ${RKF.base === 'mar' ? 'margem bruta' : 'faturamento'}${RKF.cats.length ? ' · ' + RKF.cats.join(', ') : ''}`;
+  if (v === 'relcompras') return `${rotuloPer(RCF.per, RCF.ano)}${RCF.cats.length ? ' · ' + RCF.cats.map(nomeConta).join(', ') : ''}${RCF.busca ? ' · busca: ' + RCF.busca : ''}`;
   if (v === 'cmv') return `Meta de CMV ${n2(FIN().metaCMV)}%`;
   return '';
 }
@@ -2868,7 +2889,7 @@ const ACOES = {
   fxVis: v => { FXF.vis = v; if (v === 'diario' && FXF.per.tipo === 'mes') FXF.mes = FXF.per.mes; render(); }, fxPer: t => { FXF.per.tipo = t; render(); }, fxPrev: v => { FXF.prev = v === '1'; render(); },
   fxTog: k => { if (FXF.abertos[k]) delete FXF.abertos[k]; else FXF.abertos[k] = 1; render(); }, fxTudo: () => { FXF.abertos = Object.keys(FXF.abertos).length ? {} : Object.fromEntries(['R', 'P'].flatMap(t => [...ORDEM_SEC, '_sem'].map(s => [t + s, 1]))); render(); },
   fxDrill: r => fxDrill(r), fxDia: r => fxDia(r),
-  dReg: r => { DREF.reg = r; render(); }, dPer: t => { DREF.per.tipo = t; render(); }, lPer: t => { LF().per.tipo = t; render(); }, rcPer: t => { RCF.per.tipo = t; render(); }, rkPer: t => { RKF.per.tipo = t; render(); }, rkBase: b => { RKF.base = b; render(); }, rkCat: c => { RKF.cat = c; render(); }, rkGraf: () => { RKF.grafTodos = !RKF.grafTodos; render(); }, rkOrd: k => { RKF.ord = RKF.ord.k === k ? {k, d:-RKF.ord.d} : {k, d:k === 'nome' || k === 'abc' ? 1 : -1}; render(); }, rcCat: c => { RCF.cat = RCF.cat === c && c ? '' : c; render(); }, rcItem: r => modalItemCompras(r), dreDrill: r => dreDrill(r),
+  dReg: r => { DREF.reg = r; render(); }, dPer: t => { DREF.per.tipo = t; render(); }, lPer: t => { LF().per.tipo = t; render(); }, rcPer: t => { RCF.per.tipo = t; render(); }, rkPer: t => { RKF.per.tipo = t; render(); }, rkBase: b => { RKF.base = b; render(); }, rkCat: c => { if (!c) RKF.cats = []; else RKF.cats = RKF.cats.includes(c) ? RKF.cats.filter(x => x !== c) : [...RKF.cats, c]; render(); }, rkGraf: () => { RKF.grafTodos = !RKF.grafTodos; render(); }, rkOrd: k => { RKF.ord = RKF.ord.k === k ? {k, d:-RKF.ord.d} : {k, d:k === 'nome' || k === 'abc' ? 1 : -1}; render(); }, rcCat: c => { if (!c) RCF.cats = []; else RCF.cats = RCF.cats.includes(c) ? RCF.cats.filter(x => x !== c) : [...RCF.cats, c]; render(); }, rcItem: r => modalItemCompras(r), dreDrill: r => dreDrill(r),
   novoGrupo: sec => { const n = prompt('Nome do novo grupo em ' + SECOES[sec].nome + ':'); if (n && n.trim()) salvarPlano(g => g.push({id:'g' + uid(), secao:sec, nome:n.trim(), contas:[]}), 'Grupo criado'); },
   gMover: id => modalMoverGrupo(id), gSobe: id => subirDescerGrupo(id, -1), gDesce: id => subirDescerGrupo(id, 1),
   renGrupo: id => { const g0 = PLANO().find(g => g.id === id); const n = prompt('Novo nome do grupo:', g0.nome); if (n && n.trim()) salvarPlano(g => g.find(x => x.id === id).nome = n.trim(), 'Grupo renomeado'); },
@@ -2916,7 +2937,7 @@ document.addEventListener('change', async e => { const el = e.target;
   if (el.dataset.cc) await gravar([{op:'update', col:'produtos', id:el.dataset.cc, data:{custoCompra:r2(num(el.value))}}], 'Custo salvo');
   if (el.dataset.adi) await gravar([{op:'update', col:'adicionais', id:el.dataset.adi, data:{insumoRef:el.value}}]);
   if (el.dataset.adq) await gravar([{op:'update', col:'adicionais', id:el.dataset.adq, data:{qtd:num(el.value)}}], 'Quantidade salva');
-  if (el.id === 'fxAno') { FXF.ano = +el.value; render(); } if (el.id === 'fxMes') { FXF.mes = +el.value; render(); } if (el.id === 'fxBanco') { FXF.banco = el.value; render(); } if (el.id === 'fxSoMov') { FXF.soMov = el.checked; render(); }
+  if (el.id === 'fxAno') { FXF.ano = +el.value; render(); } if (el.id === 'fxMes') { FXF.mes = +el.value; render(); } if (el.id === 'fxSoMov') { FXF.soMov = el.checked; render(); }
   if (el.id === 'fxIdx') { FXF.per[FXF.per.tipo] = +el.value; render(); }
   if (el.id === 'fxDe') { FXF.per.de = +el.value; if (FXF.per.ate < FXF.per.de) FXF.per.ate = FXF.per.de; render(); } if (el.id === 'fxAte') { FXF.per.ate = +el.value; if (FXF.per.de > FXF.per.ate) FXF.per.de = FXF.per.ate; render(); }
   if (el.id === 'dAno') { DREF.ano = +el.value; render(); } if (el.id === 'dIdx') { DREF.per[DREF.per.tipo] = +el.value; render(); }
@@ -2926,7 +2947,7 @@ document.addEventListener('change', async e => { const el = e.target;
   if (el.dataset.ic && INVD) { INVD.itens[+el.dataset.ic].custo = r2(num(el.value)); INVD.dirty = true; invRascSalvar(); render(); }
   if (el.id === 'dSoValor') { DREF.soValor = el.checked; render(); }
   if (el.id === 'dAV') { DREF.av = el.checked; render(); } if (el.id === 'dAH') { DREF.ah = el.checked; render(); }
-  if (el.id === 'lSt') { V.p.st = el.value; render(); } if (el.id === 'rkAno') { RKF.ano = +el.value; render(); } if (el.id === 'rkIdx') { RKF.per[RKF.per.tipo] = +el.value; render(); } if (el.id === 'rkDe') { RKF.per.de = +el.value; if (RKF.per.ate < RKF.per.de) RKF.per.ate = RKF.per.de; render(); } if (el.id === 'rkAte') { RKF.per.ate = +el.value; if (RKF.per.de > RKF.per.ate) RKF.per.de = RKF.per.ate; render(); } if (el.id === 'rkTodos') { RKF.todos = el.checked; render(); } if (el.id === 'rcAno') { RCF.ano = +el.value; render(); } if (el.id === 'rcIdx') { RCF.per[RCF.per.tipo] = +el.value; render(); } if (el.id === 'rcDe') { RCF.per.de = +el.value; if (RCF.per.ate < RCF.per.de) RCF.per.ate = RCF.per.de; render(); } if (el.id === 'rcAte') { RCF.per.ate = +el.value; if (RCF.per.de > RCF.per.ate) RCF.per.de = RCF.per.ate; render(); } if (el.id === 'rcSoPer') { RCF.soPer = el.checked; render(); } if (el.id === 'lAno') { LF().ano = +el.value; render(); } if (el.id === 'lIdx') { LF().per[LF().per.tipo] = +el.value; render(); } if (el.id === 'lDe') { const P = LF().per; P.de = +el.value; if (P.ate < P.de) P.ate = P.de; render(); } if (el.id === 'lAte') { const P = LF().per; P.ate = +el.value; if (P.de > P.ate) P.de = P.ate; render(); } 
+ if (el.id === 'rkAno') { RKF.ano = +el.value; render(); } if (el.id === 'rkIdx') { RKF.per[RKF.per.tipo] = +el.value; render(); } if (el.id === 'rkDe') { RKF.per.de = +el.value; if (RKF.per.ate < RKF.per.de) RKF.per.ate = RKF.per.de; render(); } if (el.id === 'rkAte') { RKF.per.ate = +el.value; if (RKF.per.de > RKF.per.ate) RKF.per.de = RKF.per.ate; render(); } if (el.id === 'rkTodos') { RKF.todos = el.checked; render(); } if (el.id === 'rcAno') { RCF.ano = +el.value; render(); } if (el.id === 'rcIdx') { RCF.per[RCF.per.tipo] = +el.value; render(); } if (el.id === 'rcDe') { RCF.per.de = +el.value; if (RCF.per.ate < RCF.per.de) RCF.per.ate = RCF.per.de; render(); } if (el.id === 'rcAte') { RCF.per.ate = +el.value; if (RCF.per.de > RCF.per.ate) RCF.per.de = RCF.per.ate; render(); } if (el.id === 'rcSoPer') { RCF.soPer = el.checked; render(); } if (el.id === 'lAno') { LF().ano = +el.value; render(); } if (el.id === 'lIdx') { LF().per[LF().per.tipo] = +el.value; render(); } if (el.id === 'lDe') { const P = LF().per; P.de = +el.value; if (P.ate < P.de) P.ate = P.de; render(); } if (el.id === 'lAte') { const P = LF().per; P.ate = +el.value; if (P.de > P.ate) P.de = P.ate; render(); } 
 });
 new MutationObserver(() => ligarForms()).observe($('#view'), {childList:true});
 
