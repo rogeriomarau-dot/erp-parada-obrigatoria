@@ -305,7 +305,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.15.4";
+const VERSAO = "3.15.5";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -2786,6 +2786,11 @@ function rascRestaurar(F){ if (!F || F._rascOk || !RASC_FORMS.includes(F.id)) re
 document.addEventListener('input', e => { if (!e.isTrusted) return; const F = e.target.form || (e.target.closest && e.target.closest('form')); if (F && RASC_FORMS.includes(F.id)) { clearTimeout(F._rt); F._rt = setTimeout(() => rascSalvar(F), 300); } }, true);
 document.addEventListener('change', e => { if (!e.isTrusted) return; const F = e.target.form || (e.target.closest && e.target.closest('form')); if (F && RASC_FORMS.includes(F.id)) rascSalvar(F); }, true);
 document.addEventListener('submit', e => { const F = e.target; if (F && RASC_FORMS.includes(F.id)) { clearTimeout(F._rt); rascSalvar(F); F._enviado = true; RASC_PEND = {k:rascChave(F), em:Date.now()}; } }, true);
+/* toda lista de sugestões (datalist) aparece em ordem alfabética: fornecedores, insumos, grupos, bairros, categorias… */
+const _alfaDL = new Intl.Collator('pt-BR', {sensitivity:'base', numeric:true});
+function ordenarDatalists(raiz){ (raiz.querySelectorAll ? raiz.querySelectorAll('datalist') : []).forEach(dl => { if (dl._alfa === dl.children.length) return; const ops = [...dl.children]; const vistos = new Set();
+  ops.sort((x, y) => _alfaDL.compare((x.value || x.textContent).trim(), (y.value || y.textContent).trim())).forEach(o => { const k = (o.value || o.textContent).trim().toLowerCase(); if (vistos.has(k)) { o.remove(); return; } vistos.add(k); dl.appendChild(o); }); dl._alfa = dl.children.length; }); }
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) { if (n.tagName === 'DATALIST') { n._alfa = -1; ordenarDatalists(n.parentNode || document); } else if (n.querySelector && n.querySelector('datalist')) ordenarDatalists(n); } }))).observe(document.body, {childList:true, subtree:true});
 new MutationObserver(() => RASC_FORMS.forEach(id => { const F = document.getElementById(id); if (F && !F._rascOk) setTimeout(() => rascRestaurar(F), 60); })).observe(document.body, {childList:true, subtree:true});
 window.addEventListener('pagehide', () => RASC_FORMS.forEach(id => { const F = document.getElementById(id); if (F && F._rascSujo && !F._enviado) rascSalvar(F); }));
 $('#modal').addEventListener('mousedown', e => { if (e.target.id !== 'modal') return; const F = $('#modal form'); if (F && F._rascSujo) { toast('Use “Voltar” ou ✕ para fechar. O que você digitou fica guardado como rascunho.'); return; } fecharModal(); });
