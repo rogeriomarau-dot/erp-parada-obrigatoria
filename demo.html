@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.17.6";
+const VERSAO = "3.17.7";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -581,6 +581,8 @@ document.addEventListener('change', e => { const el = e.target; if (!(el.dataset
   m.onSet(sel); render(); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && MSD_ABERTO) { MSD_ABERTO = null; render(); } });
 const msTxt = (opts, sel, todas = 'Todas') => !sel || !sel.length ? todas : sel.map(v => (opts.find(o => o[0] === v) || [, v])[1]).join(', ');
+/* listas de ano dos relatórios: anos com lançamentos + o ano atual + os próximos 5 */
+function anosMais(set){ const y = new Date().getFullYear(); for (let k = 0; k <= 5; k++) set.add(y + k); return set; }
 function render(){
   if (!U || $('#app').classList.contains('hide')) return;
   cartSync();
@@ -1385,7 +1387,7 @@ function telaLanc(tipo){
   const doTipo = S.lancamentos.filter(x => x.tipo === tipo); const optF = [...new Set([...(P ? FORMAS_PAG : FORMAS), ...doTipo.map(x => x.forma || '(sem forma)')])].sort((a, c) => a.localeCompare(c, 'pt-BR')).map(v => [v, v]);
   const optC = [...(P ? [] : [['_venda', 'Vendas (fechamento do caixa)']]), ...PLANO().filter(g => SECOES[g.secao] && SECOES[g.secao].nat === (P ? 'P' : 'R')).flatMap(g => g.contas.map(c => [c.id, c.nome + ' · ' + g.nome]))].filter((o, i, a) => a.findIndex(k => k[0] === o[0]) === i).sort((a, c) => a[1].localeCompare(c[1], 'pt-BR'));
   const l = filtroLanc(tipo);
-  const ys = new Set(S.lancamentos.filter(x => x.tipo === tipo).flatMap(x => [x.vencimento, x.competencia, x.pagoEm]).map(d => +(d || '').slice(0, 4)).filter(Boolean)); ys.add(new Date().getFullYear()); ys.add(F.ano);
+  const ys = new Set(S.lancamentos.filter(x => x.tipo === tipo).flatMap(x => [x.vencimento, x.competencia, x.pagoEm]).map(d => +(d || '').slice(0, 4)).filter(Boolean)); anosMais(ys); ys.add(F.ano);
   const lbl = t => `<div class="small muted" style="font-weight:600;margin-bottom:4px">${t}</div>`;
   const tot = r2(l.reduce((s, x) => s + (x.status === 'pago' ? liquidoLanc(x) : (+x.valor || 0)), 0));
   const venc = S.lancamentos.filter(x => x.tipo === tipo && stLanc(x) === 'vencido'); const vt = r2(venc.reduce((s, x) => s + (+x.valor || 0), 0));
@@ -1677,7 +1679,7 @@ R.dre = () => {
     const nomesX = {_descConcedido:'Descontos concedidos no recebimento', _jurosRec:'Juros recebidos', _descObtido:'Descontos obtidos', _juros:'Juros/multas pagos (diferença na baixa)'};
     (X[sec] || []).forEach(k => { const a = m[k]; if (a && MS.some(i => a[i])) h += linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + nomesX[k], a, 'cta', '', [k]); }); return h; };
   const head = MS.map(i => `<th class="r">${MESES[i]}</th>${F.av ? '<th class="r">AV%</th>' : ''}${F.ah ? '<th class="r">AH%</th>' : ''}`).join('') + (varios ? '<th class="r">Total</th><th class="r">AV%</th><th class="r">Média/mês</th>' : (F.av ? '' : '<th class="r">% receita</th>'));
-  const anos = []; const ys = new Set(S.lancamentos.map(l => +(l.competencia || l.pagoEm || '').slice(0, 4)).filter(Boolean)); ys.add(new Date().getFullYear()); ys.add(ano); [...ys].sort().forEach(y => anos.push(y));
+  const anos = []; const ys = new Set(S.lancamentos.map(l => +(l.competencia || l.pagoEm || '').slice(0, 4)).filter(Boolean)); anosMais(ys); ys.add(ano); [...ys].sort().forEach(y => anos.push(y));
   return `<div class="card pad no-print" style="margin-bottom:14px"><div class="row" style="gap:16px;align-items:flex-end">
       <div><div class="small muted" style="font-weight:600;margin-bottom:4px">Ano</div><select class="inp" id="dAno">${anos.map(y => `<option ${y === ano ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
       <div><div class="small muted" style="font-weight:600;margin-bottom:4px">Regime</div><div class="row" style="gap:6px"><button class="btn sm ${!caixa ? 'dark' : ''}" data-a="dReg" data-id="comp">Competência</button><button class="btn sm ${caixa ? 'dark' : ''}" data-a="dReg" data-id="caixa">Caixa</button></div></div>
@@ -1754,7 +1756,7 @@ const saldoInicialBancos = () => FIN().bancos.filter(b => !FXF.bancos.length || 
 const grupoLanc = l => { const x = PIDX()[l.conta]; return x ? {sec:x.secao, gid:x.g.id, gnome:x.g.nome} : {sec:'_sem', gid:'_sem', gnome:'Sem categoria'}; };
 let FX_ROWS = [];
 function fluxoTopo(){
-  const F = FXF; const anos = new Set(S.lancamentos.map(l => +(l.pagoEm || l.vencimento || '').slice(0, 4)).filter(Boolean)); anos.add(new Date().getFullYear()); anos.add(F.ano);
+  const F = FXF; const anos = new Set(S.lancamentos.map(l => +(l.pagoEm || l.vencimento || '').slice(0, 4)).filter(Boolean)); anosMais(anos); anos.add(F.ano);
   const b = (on, a, id, t) => `<button class="btn sm ${on ? 'dark' : ''}" data-a="${a}" data-id="${id}">${t}</button>`;
   const lbl = t => `<div class="small muted" style="font-weight:600;margin-bottom:4px">${t}</div>`;
   return `<div class="card pad no-print" style="margin-bottom:14px"><div class="row" style="gap:16px;align-items:flex-end">
@@ -2674,7 +2676,7 @@ function contasCompra(hist){ const ids = new Set(); PLANO().forEach(g => g.conta
 const unidTxt = u => ({kg:'kg', L:'L', l:'L', un:'un'})[u] || u || 'un';
 R.relcompras = () => {
   const F = RCF; const [ini, fim] = faixaDatas(F); const hist = historicoItens(); const contas = contasCompra(hist);
-  const ys = new Set(S.lancamentos.filter(l => l.tipo === 'P').map(l => +(l.competencia || '').slice(0, 4)).filter(Boolean)); ys.add(new Date().getFullYear()); ys.add(F.ano);
+  const ys = new Set(S.lancamentos.filter(l => l.tipo === 'P').map(l => +(l.competencia || '').slice(0, 4)).filter(Boolean)); anosMais(ys); ys.add(F.ano);
   const lbl = t => `<div class="small muted" style="font-weight:600;margin-bottom:4px">${t}</div>`;
   /* compras (lançamentos) do período, por conta e por fornecedor */
   const ls = S.lancamentos.filter(l => l.tipo === 'P' && contas.has(l.conta) && (l.competencia || '') >= ini && (l.competencia || '') <= fim);
@@ -2760,7 +2762,7 @@ function rkLinhas(){
 R.ranking = () => {
   const F = RKF; const [ini, fim] = faixaDatas(F); if (F.chave !== ini + '|' + fim) setTimeout(rkCarregar, 0);
   const lbl = t => `<div class="small muted" style="font-weight:600;margin-bottom:4px">${t}</div>`;
-  const ys = new Set([new Date().getFullYear(), F.ano, new Date().getFullYear() - 1]);
+  const ys = new Set([F.ano, new Date().getFullYear() - 1]); anosMais(ys);
   const filtros = `<div class="card pad no-print" style="margin-bottom:14px"><div class="row" style="gap:16px;align-items:flex-end;flex-wrap:wrap">
     <div>${lbl('Ano')}<select class="inp" id="rkAno">${[...ys].sort().map(y => `<option ${y === F.ano ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
     ${periodoUI(F.per).replace(/data-a="dPer"/g, 'data-a="rkPer"').replace('id="dDe"', 'id="rkDe"').replace('id="dAte"', 'id="rkAte"').replace('id="dIdx"', 'id="rkIdx"')}
