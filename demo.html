@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.17.2";
+const VERSAO = "3.17.3";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1117,6 +1117,11 @@ R.produtos = () => {
 };
 function M_PROD_CUSTO(){ const F = $('#fProd'); if (!F) return; const box = $('#pCustoBox'); if (!box) return; const upd = () => box.classList.toggle('hide', (F.querySelector('[name=origemCusto]:checked') || {}).value !== 'revenda'); F.querySelectorAll('[name=origemCusto]').forEach(r => r.addEventListener('change', upd)); upd(); }
 /* Cardápio CMV: editar preço e custo do item numa janela */
+/* Cardápio CMV: primeiro as comidas, depois as bebidas (cada bloco mantém a ordem atual das categorias) */
+const RX_BEB = /bebid|cervej|chopp|drink|caipir|refri|suco|agua|vinho|espumant|dose|whisk|gin|vodka|cacha|licor|energ|long ?neck|soda|cafe|cha\b/;
+function catsCMV(cats){ const l = Object.entries(cats).map(([g, xs]) => { const nb = xs.filter(x => tipoCustoProd(x.p) === 'bebidas').length; const beb = nb > xs.length / 2 || RX_BEB.test(semAcento(g || '')); const o = [g, xs]; o.beb = beb; return o; });
+  const RX_DRK = /drink|caipir|gin|coquet|batida|dose|spritz|mule|sangria/; l.forEach(o => { o.bloco = !o.beb ? 'Comidas' : RX_DRK.test(semAcento(o[0] || '')) ? 'Drinks' : 'Bebidas'; });
+  return ['Comidas', 'Bebidas', 'Drinks'].flatMap(b => l.filter(o => o.bloco === b)); }
 function modalEditCMV(id){
   const p = S.produtos.find(x => x.id === id); if (!p) return; const c = custoProduto(p); const ft = c.fonte === 'ft';
   abrirModal(`<div class="mh"><h3>Editar · ${esc(p.nome)}</h3><button class="btn sm ghost" data-a="fecharModal">✕</button></div><div class="mb">
@@ -2275,7 +2280,7 @@ R.cmv = () => {
   <div class="sec-h mt"><h2>Resumo do cardápio</h2><span class="sp"></span><button class="btn pri no-print" data-a="novoPrato">+ Novo prato</button></div>
   <p class="small muted" style="margin:-4px 0 12px">Pratos com ficha puxam o custo da ficha. Para itens de revenda (bebidas, sobremesas prontas), digite o <b>custo de compra por unidade</b> direto na coluna Custo.</p>
   <div class="card tw fixo"><table class="t cmvt"><thead><tr><th>Item</th><th class="r">Custo</th><th class="r">Preço</th><th class="r">CMV</th><th class="r">Margem bruta</th><th class="r">Margem líquida</th><th class="r">Preço sugerido</th><th>Situação</th><th class="no-print"></th></tr></thead><tbody>
-  ${Object.entries(cats).map(([g, xs]) => `<tr class="cat"><td colspan="9">${esc(g)}</td></tr>` + xs.map(({p, c}) => { const pr = precif(+p.preco, c.custo); return `<tr><td><b>${esc(p.nome)}</b><div class="small muted">${c.fonte === 'ft' ? 'ficha técnica' : 'custo de compra'}</div></td>
+  ${catsCMV(cats).map(([g, xs], k, arr) => (k === 0 || arr[k - 1].bloco !== arr[k].bloco ? `<tr class="cat"><td colspan="9" style="background:${({Comidas:'#FFF1D6', Bebidas:'#E8F1FB', Drinks:'#F1E8FB'})[arr[k].bloco]};font-size:15px;letter-spacing:.06em;text-transform:uppercase;font-weight:800">${arr[k].bloco}</td></tr>` : '') + `<tr class="cat"><td colspan="9" style="padding-left:22px">${esc(g)}</td></tr>` + xs.map(({p, c}) => { const pr = precif(+p.preco, c.custo); return `<tr><td><b>${esc(p.nome)}</b><div class="small muted">${c.fonte === 'ft' ? 'ficha técnica' : 'custo de compra'}</div></td>
     <td class="r num">${c.fonte === 'ft' ? `<a href="#" class="lk" data-a="abrirRec" data-id="${c.ft.id}" title="Abrir a ficha técnica">${c.custo ? brl(c.custo) : 'completar ficha'}</a>` : `<input class="inp num" style="width:110px;text-align:right" data-cc="${p.id}" inputmode="decimal" autocomplete="off" value="${+p.custoCompra ? n2(p.custoCompra) : ''}" placeholder="R$ custo">`}</td>
     <td class="r num">${brl(p.preco)}</td><td class="r num"><span class="cmvp ${c.custo ? (pr.acima ? 'err' : 'ok') : ''}">${c.custo ? pct(c.custo, +p.preco) : ''}</span></td><td class="r num">${c.custo ? brl(pr.mb) : ''}</td><td class="r num" style="${pr.ml < 0 && c.custo ? 'color:var(--red)' : ''}">${c.custo ? brl(pr.ml) + `<div class="small muted">${n2(pr.mlPct * 100)}%</div>` : ''}</td><td class="r num">${c.custo ? brl(pr.sug) : ''}</td><td>${chipCMV(c.custo, pr)}</td><td class="r no-print"><button class="btn sm" data-a="editCMV" data-id="${p.id}">Editar</button></td></tr>`; }).join('')).join('')}</tbody></table></div>
   <div class="sec-h mt"><h2>Adicionais</h2></div><p class="small muted" style="margin:-4px 0 12px">Escolha o insumo e a quantidade servida em cada adicional para saber o custo e a margem.</p>
