@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.17.1";
+const VERSAO = "3.17.2";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -778,7 +778,7 @@ function linhaItem(i){
 
 /* ------------------------------ catálogo ------------------------------ */
 function catsLista(){ const m = []; S.produtos.filter(p => p.ativo !== false).forEach(p => { if (!m.includes(p.categoria)) m.push(p.categoria); }); return m; }
-function prodsOrdenados(){ const cats = catsLista(); return S.produtos.filter(p => p.ativo !== false).sort((a, b) => (cats.indexOf(a.categoria) - cats.indexOf(b.categoria)) || ((+a.ordem || 0) - (+b.ordem || 0)) || a.nome.localeCompare(b.nome)); }
+function prodsOrdenados(){ const cats = catsLista(); return S.produtos.filter(p => p.ativo !== false).sort((a, b) => (cats.indexOf(a.categoria) - cats.indexOf(b.categoria)) || a.nome.localeCompare(b.nome, 'pt-BR', {sensitivity:'base', numeric:true})); } /* dentro de cada categoria, sempre em ordem alfabética */
 function catalogo(c, key, cart){
   const cats = catsLista(); const busca = V.p.busca || ''; const cat = V.p.cat || '';
   let ps = prodsOrdenados();
