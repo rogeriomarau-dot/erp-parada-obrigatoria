@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.22.1";
+const VERSAO = "3.22.2";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1446,28 +1446,21 @@ const PK_CAR = '<svg class="pk-car" viewBox="0 0 24 24" width="14" height="14" a
 const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const PK_F = {}; /* id → objeto de filtro {ano, per} ou {get, set} */
 function pkPeriodo(id, F, op){
-  op = op || {}; PK_F[id] = F; const P = F.per, ab = PK && PK.id === id; const hY = new Date().getFullYear(), hM = new Date().getMonth();
-  const chips = op.soMes ? '' : [['mes','Mês'],['tri','Trimestre'],['sem','Semestre'],['ano','Ano'],['per','De / até']].map(([k, t]) => `<button type="button" class="${P.tipo === k ? 'on' : ''}" data-pkc="tipo" data-id="${id}" data-v="${k}">${t}</button>`).join('');
-  let pop = '';
-  if (ab) { const y = PK.y; const [a, b] = faixa(P); let corpo = '', dica = '';
-    if (P.tipo === 'mes') corpo = `<div class="pk-grid">${MES3.map((m, i) => `<button type="button" class="${F.ano === y && P.mes === i ? 'sel' : ''} ${y === hY && i === hM ? 'hoje' : ''}" data-pkc="mes" data-id="${id}" data-v="${i}">${m}</button>`).join('')}</div>`;
-    if (P.tipo === 'tri') corpo = `<div class="pk-grid c2">${[0,1,2,3].map(i => `<button type="button" class="${F.ano === y && P.tri === i ? 'sel' : ''}" data-pkc="tri" data-id="${id}" data-v="${i}">${i + 1}º tri · ${MES3[i * 3]}–${MES3[i * 3 + 2]}</button>`).join('')}</div>`;
-    if (P.tipo === 'sem') corpo = `<div class="pk-grid c2">${[0,1].map(i => `<button type="button" class="${F.ano === y && P.sem === i ? 'sel' : ''}" data-pkc="sem" data-id="${id}" data-v="${i}">${i + 1}º semestre · ${MES3[i * 6]}–${MES3[i * 6 + 5]}</button>`).join('')}</div>`;
-    if (P.tipo === 'ano') corpo = `<div class="pk-grid">${Array.from({length:12}, (_, k) => y - 7 + k).map(a2 => `<button type="button" class="${F.ano === a2 ? 'sel' : ''} ${a2 === hY ? 'hoje' : ''}" data-pkc="ano" data-id="${id}" data-v="${a2}">${a2}</button>`).join('')}</div>`;
-    if (P.tipo === 'per') { const pend = PK.pend; dica = `<div class="pk-dica">${pend == null ? 'Clique no <b>mês inicial</b> e depois no <b>mês final</b>.' : `Início: <b>${MESES_L[pend]}</b>. Agora clique no mês final.`}</div>`;
-      corpo = `<div class="pk-grid">${MES3.map((m, i) => { const sel = pend != null ? i === pend : F.ano === y && (i === a || i === b); const inn = pend == null && F.ano === y && i > a && i < b; return `<button type="button" class="${sel ? 'sel' : ''} ${inn ? 'in' : ''} ${y === hY && i === hM ? 'hoje' : ''}" data-pkc="per" data-id="${id}" data-v="${i}">${m}</button>`; }).join('')}</div>`; }
-    const hdr = P.tipo === 'ano' ? `<div class="pk-hd"><button type="button" class="pk-nav" data-pkc="ny" data-id="${id}" data-v="-12">‹</button><b>${y - 7} – ${y + 4}</b><button type="button" class="pk-nav" data-pkc="ny" data-id="${id}" data-v="12">›</button></div>`
-      : `<div class="pk-hd"><button type="button" class="pk-nav" data-pkc="ny" data-id="${id}" data-v="-1" aria-label="Ano anterior">‹</button><b>${y}</b><button type="button" class="pk-nav" data-pkc="ny" data-id="${id}" data-v="1" aria-label="Próximo ano">›</button></div>`;
-    pop = `<div class="pk-pop">${hdr}${dica}${corpo}<div class="pk-ft"><button type="button" data-pkc="atalho" data-id="${id}" data-v="0">Este mês</button><button type="button" data-pkc="atalho" data-id="${id}" data-v="-1">Mês passado</button><button type="button" data-pkc="atalho" data-id="${id}" data-v="1">Próximo mês</button>${op.soMes ? '' : `<button type="button" data-pkc="atalho" data-id="${id}" data-v="ano">Este ano</button>`}</div></div>`; }
-  /* De / até: duas caixas, uma para o mês inicial e outra para o mês final */
-  if (P.tipo === 'per') { const [a, b] = faixa(P);
-    const caixa = lado => { const id2 = id + '_' + lado; PK_F[id2] = F; const ab2 = PK && PK.id === id2; const mSel = lado === 'de' ? a : b; let pp = '';
-      if (ab2) { const y = PK.y; pp = `<div class="pk-pop"><div class="pk-hd"><button type="button" class="pk-nav" data-pkc="ny" data-id="${id2}" data-v="-1">‹</button><b>${y}</b><button type="button" class="pk-nav" data-pkc="ny" data-id="${id2}" data-v="1">›</button></div><div class="pk-dica">Escolha o mês ${lado === 'de' ? '<b>inicial</b>' : '<b>final</b>'}</div>
-        <div class="pk-grid">${MES3.map((m, i) => `<button type="button" class="${F.ano === y && i === mSel ? 'sel' : ''} ${F.ano === y && i > a && i < b ? 'in' : ''} ${F.ano === y && (lado === 'de' ? i === b : i === a) && a !== b ? 'in' : ''} ${y === hY && i === hM ? 'hoje' : ''}" data-pkc="p${lado}" data-id="${id2}" data-v="${i}">${m}</button>`).join('')}</div>
-        <div class="pk-ft">${lado === 'de' ? `<button type="button" data-pkc="pde" data-id="${id2}" data-v="0">Janeiro</button><button type="button" data-pkc="pde" data-id="${id2}" data-v="${hM}">Mês atual</button>` : `<button type="button" data-pkc="pate" data-id="${id2}" data-v="${hM}">Mês atual</button><button type="button" data-pkc="pate" data-id="${id2}" data-v="11">Dezembro</button>`}</div></div>`; }
-      return `<div class="pk${ab2 ? ' open' : ''}" data-pkw="${id2}"><button type="button" class="pk-btn" data-pkc="abrir" data-id="${id2}" style="min-width:170px">${PK_ICO}<span>${MESES_L[mSel]}/${F.ano}</span>${PK_CAR}</button>${pp}</div>`; };
-    return `<div><div class="small muted" style="font-weight:600;margin-bottom:4px">${op.rot || 'Período'}</div><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${chips ? `<div class="pchips">${chips}</div>` : ''}${caixa('de')}<span class="small muted">até</span>${caixa('ate')}</div></div>`; }
-  return `<div><div class="small muted" style="font-weight:600;margin-bottom:4px">${op.rot || 'Período'}</div><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${chips ? `<div class="pchips">${chips}</div>` : ''}<div class="pk${ab ? ' open' : ''}" data-pkw="${id}"><button type="button" class="pk-btn" data-pkc="abrir" data-id="${id}">${PK_ICO}<span>${esc(rotuloPer(P, F.ano))}</span>${PK_CAR}</button>${pop}</div></div></div>`;
+  /* layout de antes (Ano + botões do período + mês), só que cada lista abre o painel premium */
+  op = op || {}; const P = F.per; const hY = new Date().getFullYear(), hM = new Date().getMonth(); const [a, b] = faixa(P);
+  const lbl = t => `<div class="small muted" style="font-weight:600;margin-bottom:4px">${t}</div>`;
+  const caixa = (lado, texto, grade, larg) => { const id2 = id + '_' + lado; PK_F[id2] = F; const ab = PK && PK.id === id2;
+    return `<div class="pk${ab ? ' open' : ''}" data-pkw="${id2}"><button type="button" class="pk-btn" data-pkc="abrir" data-id="${id2}" style="min-width:${larg || 160}px">${PK_ICO}<span>${esc(texto)}</span>${PK_CAR}</button>${ab ? `<div class="pk-pop">${grade(id2)}</div>` : ''}</div>`; };
+  const bt = (k, t) => `<button type="button" class="btn sm ${P.tipo === k ? 'dark' : ''}" data-pkc="tipo" data-id="${id + '_y'}" data-v="${k}">${t}</button>`;
+  PK_F[id + '_y'] = F;
+  const gMes = (acao, selI, ini, fim) => id2 => `<div class="pk-grid">${MES3.map((m, i) => `<button type="button" class="${i === selI ? 'sel' : ''} ${ini != null && i >= ini && i <= fim && i !== selI ? 'in' : ''} ${F.ano === hY && i === hM ? 'hoje' : ''}" data-pkc="${acao}" data-id="${id2}" data-v="${i}">${m}</button>`).join('')}</div>`;
+  const anoBox = caixa('y', String(F.ano), id2 => { const y0 = PK.y; return `<div class="pk-hd"><button type="button" class="pk-nav" data-pkc="ny" data-id="${id2}" data-v="-12">‹</button><b>${y0 - 7} – ${y0 + 4}</b><button type="button" class="pk-nav" data-pkc="ny" data-id="${id2}" data-v="12">›</button></div><div class="pk-grid">${Array.from({length:12}, (_, k) => y0 - 7 + k).map(a2 => `<button type="button" class="${F.ano === a2 ? 'sel' : ''} ${a2 === hY ? 'hoje' : ''}" data-pkc="ano" data-id="${id2}" data-v="${a2}">${a2}</button>`).join('')}</div>`; }, 110);
+  let sel = '';
+  if (P.tipo === 'mes') sel = caixa('m', MESES_L[P.mes], gMes('mes', P.mes));
+  if (P.tipo === 'tri') sel = caixa('t', (P.tri + 1) + 'º trimestre', id2 => `<div class="pk-grid c2">${[0,1,2,3].map(i => `<button type="button" class="${P.tri === i ? 'sel' : ''}" data-pkc="tri" data-id="${id2}" data-v="${i}">${i + 1}º tri · ${MES3[i * 3]}–${MES3[i * 3 + 2]}</button>`).join('')}</div>`, 170);
+  if (P.tipo === 'sem') sel = caixa('s', (P.sem + 1) + 'º semestre', id2 => `<div class="pk-grid c2">${[0,1].map(i => `<button type="button" class="${P.sem === i ? 'sel' : ''}" data-pkc="sem" data-id="${id2}" data-v="${i}">${i + 1}º semestre · ${MES3[i * 6]}–${MES3[i * 6 + 5]}</button>`).join('')}</div>`, 170);
+  if (P.tipo === 'per') sel = caixa('de', MESES_L[a], gMes('pde', a, a, b)) + '<span class="small muted">até</span>' + caixa('ate', MESES_L[b], gMes('pate', b, a, b));
+  return `<div>${lbl('Ano')}${anoBox}</div><div>${lbl(op.rot || 'Período')}<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">${op.soMes ? '' : bt('mes', 'Mês') + bt('tri', 'Trimestre') + bt('sem', 'Semestre') + bt('ano', 'Ano') + bt('per', 'De / até')}${sel}</div></div>`;
 }
 /* calendário de um dia; ini/fim pintam o intervalo escolhido */
 function pkDia(id, val, get, set, ini, fim, rot){
@@ -1485,16 +1478,16 @@ document.addEventListener('click', e => {
   if (!b) { if (PK && !(e.target.closest && e.target.closest('.pk'))) { PK = null; render(); } return; }
   const id = b.dataset.id, a = b.dataset.pkc, v = b.dataset.v, F = PK_F[id]; if (!F) return; e.preventDefault(); e.stopPropagation();
   const hY = new Date().getFullYear(), hM = new Date().getMonth();
-  if (a === 'abrir') { if (PK && PK.id === id) PK = null; else if (F.per) PK = {id, y:F.per.tipo === 'ano' ? F.ano : F.ano}; else { const val = F.get() || hoje(); PK = {id, y:+val.slice(0, 4), m:+val.slice(5, 7) - 1}; } }
-  else if (a === 'tipo') { F.per.tipo = v; PK = v === 'per' ? null : {id, y:F.ano}; if (v === 'per' && F.per.de == null) { F.per.de = 0; F.per.ate = new Date().getMonth(); } }
+  if (a === 'abrir') { if (PK && PK.id === id) PK = null; else if (F.per) PK = {id, y:F.ano}; else { const val = F.get() || hoje(); PK = {id, y:+val.slice(0, 4), m:+val.slice(5, 7) - 1}; } }
+  else if (a === 'tipo') { F.per.tipo = v; PK = null; if (v === 'per' && F.per.de == null) { F.per.de = 0; F.per.ate = new Date().getMonth(); } }
   else if (a === 'ny') PK.y += +v;
   else if (a === 'nm') { PK.m += +v; if (PK.m < 0) { PK.m = 11; PK.y--; } if (PK.m > 11) { PK.m = 0; PK.y++; } }
-  else if (a === 'mes') { F.ano = PK.y; F.per.mes = +v; PK = null; }
-  else if (a === 'tri') { F.ano = PK.y; F.per.tri = +v; PK = null; }
-  else if (a === 'sem') { F.ano = PK.y; F.per.sem = +v; PK = null; }
+  else if (a === 'mes') { F.per.mes = +v; PK = null; }
+  else if (a === 'tri') { F.per.tri = +v; PK = null; }
+  else if (a === 'sem') { F.per.sem = +v; PK = null; }
   else if (a === 'ano') { F.ano = +v; PK = null; }
-  else if (a === 'pde') { F.ano = PK.y; F.per.de = +v; if ((F.per.ate ?? 11) < +v) F.per.ate = +v; PK = null; }
-  else if (a === 'pate') { if (F.ano !== PK.y) { F.ano = PK.y; F.per.de = Math.min(F.per.de ?? 0, +v); } F.per.ate = +v; if ((F.per.de ?? 0) > +v) F.per.de = +v; PK = null; }
+  else if (a === 'pde') { F.per.de = +v; if ((F.per.ate ?? 11) < +v) F.per.ate = +v; PK = null; }
+  else if (a === 'pate') { F.per.ate = +v; if ((F.per.de ?? 0) > +v) F.per.de = +v; PK = null; }
   else if (a === 'per') { if (PK.pend == null) PK.pend = +v; else { const i = PK.pend, j = +v; F.ano = PK.y; F.per.de = Math.min(i, j); F.per.ate = Math.max(i, j); PK = null; } }
   else if (a === 'atalho') { if (v === 'ano') { F.ano = hY; F.per.tipo = 'ano'; } else { const d = new Date(hY, hM + +v, 1); F.ano = d.getFullYear(); F.per.tipo = 'mes'; F.per.mes = d.getMonth(); } PK = null; }
   else if (a === 'dia') { F.set(v); PK = null; }
@@ -1573,7 +1566,7 @@ function telaLanc(tipo){
   <div class="card pad no-print" style="margin-bottom:14px">
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><span class="small muted" style="font-weight:600;margin-right:4px">Situação</span>${SIT_L(P).map(([k, t]) => { const n = base.filter(x => COND[k](x)), v = r2(n.reduce((a, x) => a + (+x.valor || 0), 0)); return `<button type="button" class="lsit${F.sit === k ? ' on' : ''}${k === 'vencidos' && n.length ? ' err' : ''}" data-a="lSit" data-id="${k}">${t} <span class="lsit-n">${n.length}</span>${k !== 'todos' && v ? `<small>${brl(v)}</small>` : ''}</button>`; }).join('')}</div>
     <div class="row" style="gap:16px;align-items:flex-end;flex-wrap:wrap">
-    <div style="${F.vDe || F.vAte ? 'opacity:.45' : ''}" title="${F.vDe || F.vAte ? 'Com Vencimento de/até preenchido, o período não é usado' : ''}">${pkPeriodo('lPk' + tipo, F)}</div>
+    <div style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;${F.vDe || F.vAte ? 'opacity:.45' : ''}" title="${F.vDe || F.vAte ? 'Com Vencimento de/até preenchido, o período não é usado' : ''}">${pkPeriodo('lPk' + tipo, F)}</div>
     <div>${lbl('Período pela data de')}<select class="inp" id="lBase" style="width:160px"><option value="venc" ${F.base !== 'comp' ? 'selected' : ''}>Vencimento</option><option value="comp" ${F.base === 'comp' ? 'selected' : ''}>Competência (DRE)</option></select></div></div>
     <div class="row" style="gap:16px;align-items:flex-end;flex-wrap:wrap;margin-top:12px">
     <div>${lbl(P ? 'Fornecedor / favorecido' : 'Cliente / pagador')}${msDrop('lPs' + tipo, optP, F.pessoas, v => F.pessoas = v, P ? 'Todos os fornecedores' : 'Todos os clientes', 260)}</div>
