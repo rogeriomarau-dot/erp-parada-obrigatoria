@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.19.0";
+const VERSAO = "3.19.1";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -822,6 +822,26 @@ const telaCad = k => {
 };
 R.categorias = () => telaCad('cat');
 R.gruposins = () => telaCad('gi');
+/* lista de sugestões própria (no lugar do datalist do navegador): acha por qualquer parte do nome, sem acento, maiúsculas ou CNPJ */
+function acBusca(inp, fonte){
+  if (!inp) return; const box = document.createElement('div'); box.className = 'acbox hide';
+  box.style.cssText = 'position:absolute;left:0;right:0;top:100%;z-index:60;background:#fff;border:1px solid var(--line,#ddd);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);max-height:260px;overflow:auto;margin-top:2px';
+  const pai = inp.parentElement; pai.style.position = 'relative'; inp.insertAdjacentElement('afterend', box);
+  let itens = [], sel = -1;
+  const fechar = () => { box.classList.add('hide'); sel = -1; };
+  const marca = () => [...box.children].forEach((d, i) => d.style.background = i === sel ? '#FFF1D6' : '');
+  const escolher = i => { const it = itens[i]; if (!it) return; inp.value = it.v; fechar(); inp.dispatchEvent(new Event('input', {bubbles:true})); inp.dispatchEvent(new Event('change', {bubbles:true})); };
+  const abrir = () => { const q = semAcento(inp.value.trim()), qd = inp.value.replace(/\D/g, ''); const todos = fonte().filter(o => o.v).sort((a, b) => a.v.localeCompare(b.v, 'pt-BR', {sensitivity:'base'}));
+    itens = (q ? todos.filter(o => { const k = semAcento(o.k || o.v); return q.split(/\s+/).every(p => k.includes(p)) || (qd.length >= 3 && String(o.k || '').replace(/\D/g, '').includes(qd)); }) : todos).slice(0, 50);
+    if (!itens.length || (itens.length === 1 && itens[0].v === inp.value.trim())) return fechar();
+    box.innerHTML = itens.map((o, i) => `<div data-i="${i}" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid #f1ece4"><b style="font-weight:600">${esc(o.v)}</b>${o.sub ? `<div class="small muted">${esc(o.sub)}</div>` : ''}</div>`).join('');
+    box.classList.remove('hide'); sel = -1; };
+  box.addEventListener('mousedown', e => { const d = e.target.closest('[data-i]'); if (d) { e.preventDefault(); escolher(+d.dataset.i); } });
+  inp.addEventListener('input', e => { if (e.isTrusted !== false) abrir(); });
+  inp.addEventListener('focus', abrir);
+  inp.addEventListener('blur', () => setTimeout(fechar, 150));
+  inp.addEventListener('keydown', e => { if (box.classList.contains('hide')) return; if (e.key === 'ArrowDown') { sel = Math.min(itens.length - 1, sel + 1); marca(); e.preventDefault(); } else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); marca(); e.preventDefault(); } else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); escolher(sel); } else if (e.key === 'Escape') { e.stopPropagation(); fechar(); } });
+}
 function prodsOrdenados(){ const cats = catsLista(); return S.produtos.filter(p => p.ativo !== false).sort((a, b) => (cats.indexOf(a.categoria) - cats.indexOf(b.categoria)) || a.nome.localeCompare(b.nome, 'pt-BR', {sensitivity:'base', numeric:true})); } /* dentro de cada categoria, sempre em ordem alfabética */
 function catalogo(c, key, cart){
   const cats = catsLista(); const busca = V.p.busca || ''; const cat = V.p.cat || '';
@@ -1476,8 +1496,7 @@ function modalLanc(tipo, id){
     ${P && !x ? `<div class="card pad" style="background:var(--surface-2);box-shadow:none;margin-bottom:12px"><div class="row"><button type="button" class="btn dark" id="lFoto">Ler foto ou PDF da conta</button><span class="small muted sp">Conta de luz, água, boleto, nota fiscal… O sistema preenche tudo e você confere.</span></div><input type="file" id="lFile" accept="image/*,application/pdf" class="hide"><div id="lIA" class="small" style="margin-top:8px"></div></div>
       <div class="row" style="gap:6px;margin-bottom:12px"><span class="small muted">Atalhos:</span>${ATALHOS_DESP.filter(a => contaPorNome(a[1])).map((a, i) => `<button type="button" class="btn sm" data-at="${i}">${a[0]}</button>`).join('')}</div>` : ''}
     <label class="f">Descrição *<input name="desc" required value="${esc(x?.desc || '')}" placeholder="${P ? 'Ex.: Compra de carnes, aluguel de novembro…' : 'Ex.: Evento particular, aluguel do espaço…'}"></label>
-    <div class="grid2"><label class="f">${P ? 'Fornecedor / favorecido' : 'Cliente / pagador'}<input name="pessoa" id="lPessoa" list="dlPessoa" value="${esc(x?.pessoa || '')}"><span class="small" id="lFornMsg" style="font-weight:400"></span></label><label class="f">Nº do documento / NF<input name="doc" value="${esc(x?.doc || '')}"></label></div>
-    <datalist id="dlPessoa">${S.fornecedores.map(f => `<option>${esc(f.nome)}</option>`).join('')}</datalist>
+    <div class="grid2"><label class="f">${P ? 'Fornecedor / favorecido' : 'Cliente / pagador'}<input name="pessoa" id="lPessoa" autocomplete="off" value="${esc(x?.pessoa || '')}" placeholder="Digite parte do nome, CNPJ ou o que fornece…"><span class="small" id="lFornMsg" style="font-weight:400"></span></label><label class="f">Nº do documento / NF<input name="doc" value="${esc(x?.doc || '')}"></label></div>
     <label class="f">Conta do plano de contas *<select name="conta" required><option value="">Selecione…</option>${optsContas(tipo, x?.conta)}</select></label>
     <div class="grid3"><label class="f">Valor (R$) *<input name="valor" required inputmode="decimal" autocomplete="off" value="${x ? n2(x.valor) : ''}"></label><label class="f">Competência (DRE) *<input name="competencia" type="date" required value="${x?.competencia || hoje()}"></label><label class="f">Vencimento *<input name="vencimento" type="date" required value="${x?.vencimento || hoje()}"></label></div>
     <div class="grid2"><label class="f">Forma de ${P ? 'pagamento' : 'recebimento'}<select name="forma" id="lForma"><option value="">—</option>${(P ? FORMAS_PAG : FORMAS).map(fm => `<option ${x?.forma === fm ? 'selected' : ''}>${fm}</option>`).join('')}</select><span class="small muted" style="font-weight:400" id="lFormaMsg"></span></label>
@@ -1495,6 +1514,7 @@ function modalLanc(tipo, id){
   const F = $('#fLanc'); const set = (n, v) => { if (v != null && v !== '' && F.elements[n]) F.elements[n].value = v; };
   const checaForn = () => { const n = ($('#lPessoa').value || '').trim(); const m = $('#lFornMsg'); if (!m) return; m.innerHTML = n && P && !S.fornecedores.some(f => semAcento(f.nome) === semAcento(n)) ? '<span style="color:var(--blue)">Fornecedor novo: será cadastrado ao salvar.</span>' : ''; };
   $('#lPessoa').oninput = checaForn; checaForn();
+  acBusca($('#lPessoa'), () => S.fornecedores.map(f => ({v:f.nome, sub:[f.doc, f.categoria].filter(Boolean).join(' · '), k:f.nome + ' ' + (f.doc || '') + ' ' + (f.categoria || '') + ' ' + (f.contato || '')})));
   F.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const a = ATALHOS_DESP[+b.dataset.at]; set('conta', contaPorNome(a[1])); const mes = MESES[new Date().getMonth()].toLowerCase(); set('desc', `${a[2]} ${mes}/${new Date().getFullYear()}`); if (['Aluguel','Salários','Pró-labore','Contador'].includes(a[0])) set('rep', 12); F.elements.valor.focus(); });
   if ($('#lLinha')) $('#lLinha').oninput = () => { const r = lerLinhaDigitavel($('#lLinha').value); const m = $('#lLinhaMsg');
     if (!r) { m.textContent = 'Preenche valor e vencimento sozinho.'; return; }
