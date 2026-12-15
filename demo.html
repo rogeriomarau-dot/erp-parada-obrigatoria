@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.18.1";
+const VERSAO = "3.18.2";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -500,7 +500,7 @@ function entrar(){
   D1('geral', 'geral'); D1('impressoras', 'impressoras');
   ouvirImpressoes();
   if (U.perfil !== 'garcom') { L('clientes'); D1('agente', 'agente'); D1('plano', 'plano'); D1('financeiro', 'fin'); if (U.perfil === 'admin') D1('planoHist', 'planoHist'); }
-  if (U.perfil === 'admin') { L('lancamentos'); L('fornecedores'); L('insumos'); L('receitas'); D1('ia', 'ia'); D1('inventarios', 'inventarios'); D1('vinculos', 'vinculos'); D1('categorias', 'catCad'); }
+  if (U.perfil === 'admin') { L('lancamentos'); L('fornecedores'); L('insumos'); L('receitas'); D1('ia', 'ia'); D1('inventarios', 'inventarios'); D1('vinculos', 'vinculos'); D1('categorias', 'catCad'); D1('gruposIns', 'grpCad'); }
   if (U.perfil === 'admin' && NUVEM) L('usuarios');
   if (!VIEWS[V.view] && V.view !== 'comanda' || (VIEWS[V.view] && !pode(V.view))) V = {view:'mesas', p:{}};
   desenharMenu(); desenharTopo(); render();
@@ -519,6 +519,7 @@ const VIEWS = {
   produtos:{t:'Produtos', p:['admin']},
   adicionais:{t:'Adicionais', p:['admin']},
   categorias:{t:'Categorias do cardápio', p:['admin']},
+  gruposins:{t:'Grupos de insumos', p:['admin']},
   pagar:{t:'Contas a pagar', p:['admin']}, receber:{t:'Contas a receber', p:['admin']}, dre:{t:'DRE', p:['admin']}, fluxo:{t:'Fluxo de caixa', p:['admin']}, plano:{t:'Plano de contas', p:['admin']}, fornecedores:{t:'Fornecedores', p:['admin']},
   insumos:{t:'Insumos', p:['admin']}, subprodutos:{t:'Subprodutos', p:['admin']}, fichas:{t:'Fichas técnicas', p:['admin']}, cmv:{t:'Cardápio CMV', p:['admin']}, relcompras:{t:'Relatório de compras', p:['admin']}, ranking:{t:'Ranking de rentabilidade · Curva ABC', p:['admin']}, inventario:{t:'Inventário (contagem de estoque)', p:['admin']}, receita:{t:'Ficha técnica', p:['admin']},
   config:{t:'Configurações', p:['admin']},
@@ -534,7 +535,7 @@ function desenharMenu(){
     <div class="grp">Vendas</div>${a('mesas','Mesas')}${a('tele','Tele-entrega / Retirada')}${a('vendas','Vendas do período')}${a('impressoes','Impressões')}
     ${pode('clientes') ? `<div class="grp">Cadastros</div>${a('clientes','Clientes')}${a('fornecedores','Fornecedores')}${a('categorias','Categorias')}${a('produtos','Produtos')}${a('adicionais','Adicionais')}` : ''}
     ${U.perfil === 'admin' ? `<div class="grp">Financeiro</div>${a('dre','DRE')}${a('fluxo','Fluxo de caixa')}${a('pagar','Contas a pagar')}${a('receber','Contas a receber')}${a('plano','Plano de contas')}
-    <div class="grp">Fichas técnicas</div>${a('cmv','Cardápio CMV')}${a('fichas','Fichas técnicas')}${a('subprodutos','Subprodutos')}${a('insumos','Insumos')}
+    <div class="grp">Fichas técnicas</div>${a('cmv','Cardápio CMV')}${a('fichas','Fichas técnicas')}${a('subprodutos','Subprodutos')}${a('insumos','Insumos')}${a('gruposins','Grupos de insumos')}
     <div class="grp">Compras e estoque</div>${a('inventario','Inventário (contagem)')}${off('Estoque e CMV teórico')}
     <div class="grp">Relatórios gerenciais</div>${a('ranking','Ranking CMV · Curva ABC')}${a('relcompras','Relatório de compras')}` : ''}
     ${U.perfil === 'admin' ? `<div class="grp">Administração</div>${a('config','Configurações')}${a('usuarios','Usuários e acessos')}` : ''}
@@ -781,34 +782,46 @@ function linhaItem(i){
 
 /* ------------------------------ catálogo ------------------------------ */
 function catsLista(){ const m = []; S.produtos.filter(p => p.ativo !== false).forEach(p => { if (!m.includes(p.categoria)) m.push(p.categoria); }); return m; }
-/* cadastro de categorias do cardápio (config/categorias). Enquanto não houver cadastro salvo, mostra as categorias que os produtos já usam */
-function CATCAD(){ const l = S.catCad && Array.isArray(S.catCad.lista) ? S.catCad.lista : null; return l; }
-function CATS(){ const l = CATCAD(); const base = l ? l.map(c => c.nome) : [...new Set(S.produtos.map(p => p.categoria).filter(Boolean))]; return base.filter(Boolean).sort((a, b) => a.localeCompare(b, 'pt-BR', {sensitivity:'base'})); }
-const catIgual = (a, b) => semAcento(String(a || '').trim()) === semAcento(String(b || '').trim());
-function catsForaCad(){ if (!CATCAD()) return []; const c = CATS(); return [...new Set(S.produtos.map(p => p.categoria).filter(Boolean))].filter(k => !c.includes(k)); }
-async function salvarCats(lista, ops, msg){ const l = [...new Set(lista.map(x => String(x).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR', {sensitivity:'base'})).map(nome => ({nome})); await gravar([{op:'set', col:'config', id:'categorias', data:{lista:l, atualizadoEm:agora(), por:U.nome}}, ...(ops || [])], msg); }
-async function novaCategoria(nomeIn){
-  const nome = String(nomeIn == null ? (prompt('Nome da nova categoria:') || '') : nomeIn).trim(); if (!nome) return null;
-  const ex = [...CATS(), ...catsForaCad()].find(k => catIgual(k, nome)); if (ex) { toast('A categoria “' + ex + '” já existe'); return ex; }
-  const fora = catsForaCad(); await salvarCats([...CATS(), ...(CATCAD() ? [] : fora), nome], [], 'Categoria “' + nome + '” cadastrada'); return nome; }
-async function renomearCategoria(velho){
-  const novo = (prompt('Novo nome para a categoria “' + velho + '”.\nSe digitar o nome de uma categoria que já existe, as duas são juntadas.', velho) || '').trim(); if (!novo || novo === velho) return;
-  const destino = CATS().find(k => k !== velho && catIgual(k, novo)) || novo; const ps = S.produtos.filter(p => p.categoria === velho);
-  const juntar = destino !== novo || (CATS().includes(destino) && destino !== velho);
-  if (juntar && !confirm('Juntar a categoria “' + velho + '” em “' + destino + '”? ' + ps.length + ' produto(s) passam para “' + destino + '”.')) return;
-  const lista = CATS().filter(k => k !== velho); lista.push(destino);
-  await salvarCats(lista, ps.map(p => ({op:'update', col:'produtos', id:p.id, data:{categoria:destino, atualizadoEm:agora()}})), juntar ? 'Categorias juntadas em “' + destino + '”' : 'Categoria renomeada'); }
-async function excluirCategoria(nome){ if (S.produtos.some(p => p.categoria === nome)) return toast('Há produtos nesta categoria. Mude os produtos ou use Renomear para juntar com outra.', 1); if (!confirm('Excluir a categoria “' + nome + '”?')) return; await salvarCats(CATS().filter(k => k !== nome), [], 'Categoria excluída'); }
-R.categorias = () => {
-  const cad = !!CATCAD(); const bq = semAcento(V.p.busca || ''); const fora = catsForaCad();
-  const linhas = [...CATS().map(k => ({k, fora:false})), ...fora.map(k => ({k, fora:true}))].filter(x => !bq || semAcento(x.k).includes(bq)).sort((a, b) => a.k.localeCompare(b.k, 'pt-BR', {sensitivity:'base'}));
-  return `<div class="sec-h"><h2>Categorias do cardápio (${CATS().length})</h2><button class="btn pri" data-a="novaCat">+ Nova categoria</button></div>
-  <div class="row no-print" style="flex-wrap:wrap;gap:10px;margin-bottom:12px"><input class="inp" id="buscaLista" data-in="busca" value="${esc(V.p.busca || '')}" placeholder="Buscar categoria…" autocomplete="off" style="min-width:260px"></div>
-  <p class="small muted" style="margin:-4px 0 12px">No cadastro do produto a categoria é <b>escolhida desta lista</b>, sem digitar, para ninguém criar categorias com nomes diferentes. <b>Renomear</b> muda o nome em todos os produtos; renomeando para o nome de outra categoria, as duas são <b>juntadas</b>.</p>
-  ${!cad ? `<div class="card pad no-print" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A">A lista abaixo foi montada a partir dos produtos. Revise (junte as repetidas com <b>Renomear</b>) e clique em <button class="btn sm yel" data-a="salvarCatsIni">Salvar como cadastro</button></div>` : ''}
-  ${fora.length ? `<div class="card pad no-print" style="margin-bottom:12px;background:#FDECEA;border-color:#F3B8B0"><b>${fora.length} categoria(s) usadas em produtos e fora do cadastro:</b> ${fora.map(esc).join(', ')}. Use <b>Renomear</b> para juntar com a categoria certa.</div>` : ''}
-  <div class="card tw">${linhas.length ? `<table class="t"><thead><tr><th>Categoria</th><th class="r">Produtos</th><th></th></tr></thead><tbody>${linhas.map(({k, fora}) => { const n = S.produtos.filter(p => p.categoria === k).length; return `<tr><td><b>${esc(k)}</b>${fora ? ' <span class="chip" style="background:#FDECEA;color:#B42318">fora do cadastro</span>' : ''}</td><td class="r num">${n}</td><td class="r" style="white-space:nowrap"><button class="btn sm" data-a="renCat" data-id="${esc(k)}">Renomear / juntar</button> <button class="btn sm danger" data-a="exclCat" data-id="${esc(k)}" ${n ? 'disabled title="Há produtos nesta categoria"' : ''}>Excluir</button></td></tr>`; }).join('')}</tbody></table>` : '<div class="empty">Nenhuma categoria.</div>'}</div>`;
+/* cadastros de listas (escolhidas em lista, sem digitar): categorias do cardápio (config/categorias) e grupos de insumos (config/gruposIns).
+   Enquanto não houver cadastro salvo, a lista é montada a partir do que os produtos/insumos já usam */
+const CADS = {
+  cat:{cfg:'categorias', st:'catCad', col:'produtos', campo:'categoria', view:'categorias', t:'Categorias do cardápio', um:'categoria', item:'produto', dica:'No cadastro do produto a categoria é <b>escolhida desta lista</b>, sem digitar, para ninguém criar categorias com nomes diferentes.'},
+  gi:{cfg:'gruposIns', st:'grpCad', col:'insumos', campo:'grupo', view:'gruposins', t:'Grupos de insumos', um:'grupo', item:'insumo', dica:'No cadastro do insumo o grupo é <b>escolhido desta lista</b>, sem digitar, para ninguém criar grupos com nomes diferentes.'}
 };
+const ordPt = (a, b) => a.localeCompare(b, 'pt-BR', {sensitivity:'base'});
+const catIgual = (a, b) => semAcento(String(a || '').trim()) === semAcento(String(b || '').trim());
+function CADL(k){ const l = S[CADS[k].st]; return l && Array.isArray(l.lista) ? l.lista : null; }
+const usadosCad = k => S[CADS[k].col] || [];
+function LISTA(k){ const c = CADS[k], l = CADL(k); return (l ? l.map(x => x.nome) : [...new Set(usadosCad(k).map(p => p[c.campo]).filter(Boolean))]).filter(Boolean).sort(ordPt); }
+function foraCad(k){ if (!CADL(k)) return []; const c = LISTA(k); return [...new Set(usadosCad(k).map(p => p[CADS[k].campo]).filter(Boolean))].filter(x => !c.includes(x)); }
+const CATS = () => LISTA('cat'); const catsForaCad = () => foraCad('cat');
+async function salvarLista(k, lista, ops, msg){ const l = [...new Set(lista.map(x => String(x).trim()).filter(Boolean))].sort(ordPt).map(nome => ({nome})); await gravar([{op:'set', col:'config', id:CADS[k].cfg, data:{lista:l, atualizadoEm:agora(), por:U.nome}}, ...(ops || [])], msg); }
+async function novoItemCad(k){
+  const c = CADS[k]; const nome = String(prompt('Nome do novo ' + c.um + ':') || '').trim(); if (!nome) return null;
+  const ex = [...LISTA(k), ...foraCad(k)].find(x => catIgual(x, nome)); if (ex) { toast('“' + ex + '” já existe'); return ex; }
+  await salvarLista(k, [...LISTA(k), nome], [], (c.um === 'grupo' ? 'Grupo' : 'Categoria') + ' “' + nome + '” cadastrad' + (c.um === 'grupo' ? 'o' : 'a')); return nome; }
+async function renomearItemCad(k, velho){
+  const c = CADS[k]; const novo = (prompt('Novo nome para “' + velho + '”.\nSe digitar um nome que já existe, os dois são juntados.', velho) || '').trim(); if (!novo || novo === velho) return;
+  const lst = LISTA(k); const ex = lst.find(x => x !== velho && catIgual(x, novo)); const destino = ex || novo; const ps = usadosCad(k).filter(p => p[c.campo] === velho);
+  if (ex && !confirm('Juntar “' + velho + '” em “' + destino + '”? ' + ps.length + ' ' + c.item + '(s) passam para “' + destino + '”.')) return;
+  await salvarLista(k, [...lst.filter(x => x !== velho), destino], ps.map(p => ({op:'update', col:c.col, id:p.id, data:{[c.campo]:destino, atualizadoEm:agora()}})), ex ? 'Juntado em “' + destino + '”' : 'Renomeado'); }
+async function excluirItemCad(k, nome){ const c = CADS[k]; if (usadosCad(k).some(p => p[c.campo] === nome)) return toast('Há ' + c.item + 's usando “' + nome + '”. Mude-os ou use Renomear para juntar.', 1); if (!confirm('Excluir “' + nome + '”?')) return; await salvarLista(k, LISTA(k).filter(x => x !== nome), [], 'Excluído'); }
+const kView = () => V.view === 'gruposins' ? 'gi' : 'cat';
+/* campo de seleção com a lista do cadastro + opção de cadastrar um novo */
+function selCad(k, name, id, atual){ const l = LISTA(k), fora = atual && !l.includes(atual); return `<select name="${name}" id="${id}"><option value="">${k === 'cat' ? 'Escolha…' : '(sem grupo)'}</option>${l.map(x => `<option ${x === atual ? 'selected' : ''}>${esc(x)}</option>`).join('')}${fora ? `<option selected value="${esc(atual)}">${esc(atual)} (fora do cadastro)</option>` : ''}<option value="__nova">＋ Cadastrar ${k === 'cat' ? 'nova categoria' : 'novo grupo'}…</option></select>`; }
+function ligarSelCad(k, id, depois){ const sc = $('#' + id); if (!sc) return; let ant = sc.value; sc.addEventListener('change', async e => { if (sc.value !== '__nova') { ant = sc.value; return; } e.stopImmediatePropagation(); const nome = await novoItemCad(k); if (!nome) { sc.value = ant; return; } let o = [...sc.options].find(x => x.value === nome); if (!o) { o = new Option(nome, nome); sc.insertBefore(o, sc.querySelector('[value="__nova"]')); } sc.value = ant = nome; if (depois) depois(); }); }
+const telaCad = k => {
+  const c = CADS[k], cad = !!CADL(k), bq = semAcento(V.p.busca || ''), fora = foraCad(k);
+  const linhas = [...LISTA(k).map(x => ({x, fora:false})), ...fora.map(x => ({x, fora:true}))].filter(o => !bq || semAcento(o.x).includes(bq)).sort((a, b) => ordPt(a.x, b.x));
+  return `<div class="sec-h"><h2>${c.t} (${LISTA(k).length})</h2><button class="btn pri" data-a="novaCat">+ ${k === 'cat' ? 'Nova categoria' : 'Novo grupo'}</button></div>
+  <div class="row no-print" style="flex-wrap:wrap;gap:10px;margin-bottom:12px"><input class="inp" id="buscaLista" data-in="busca" value="${esc(V.p.busca || '')}" placeholder="Buscar…" autocomplete="off" style="min-width:260px"></div>
+  <p class="small muted" style="margin:-4px 0 12px">${c.dica} <b>Renomear</b> muda o nome em todos os ${c.item}s; renomeando para um nome que já existe, os dois são <b>juntados</b>.</p>
+  ${!cad ? `<div class="card pad no-print" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A">A lista abaixo foi montada a partir dos ${c.item}s. Revise (junte os repetidos com <b>Renomear</b>) e clique em <button class="btn sm yel" data-a="salvarCatsIni">Salvar como cadastro</button></div>` : ''}
+  ${fora.length ? `<div class="card pad no-print" style="margin-bottom:12px;background:#FDECEA;border-color:#F3B8B0"><b>${fora.length} usado(s) em ${c.item}s e fora do cadastro:</b> ${fora.map(esc).join(', ')}. Use <b>Renomear</b> para juntar com o certo.</div>` : ''}
+  <div class="card tw">${linhas.length ? `<table class="t"><thead><tr><th>${k === 'cat' ? 'Categoria' : 'Grupo'}</th><th class="r">${k === 'cat' ? 'Produtos' : 'Insumos'}</th><th></th></tr></thead><tbody>${linhas.map(({x, fora}) => { const n = usadosCad(k).filter(p => p[c.campo] === x).length; return `<tr><td><b>${esc(x)}</b>${fora ? ' <span class="chip" style="background:#FDECEA;color:#B42318">fora do cadastro</span>' : ''}</td><td class="r num">${n}</td><td class="r" style="white-space:nowrap"><button class="btn sm" data-a="renCat" data-id="${esc(x)}">Renomear / juntar</button> <button class="btn sm danger" data-a="exclCat" data-id="${esc(x)}" ${n ? `disabled title="Há ${c.item}s usando"` : ''}>Excluir</button></td></tr>`; }).join('')}</tbody></table>` : '<div class="empty">Nada cadastrado.</div>'}</div>`;
+};
+R.categorias = () => telaCad('cat');
+R.gruposins = () => telaCad('gi');
 function prodsOrdenados(){ const cats = catsLista(); return S.produtos.filter(p => p.ativo !== false).sort((a, b) => (cats.indexOf(a.categoria) - cats.indexOf(b.categoria)) || a.nome.localeCompare(b.nome, 'pt-BR', {sensitivity:'base', numeric:true})); } /* dentro de cada categoria, sempre em ordem alfabética */
 function catalogo(c, key, cart){
   const cats = catsLista(); const busca = V.p.busca || ''; const cat = V.p.cat || '';
@@ -1177,7 +1190,7 @@ function modalProd(id, opt){
   const p = id ? S.produtos.find(x => x.id === id) : null; const cats = CATS(); const catAtual = p?.categoria || ''; const catFora = catAtual && !cats.includes(catAtual); const prato = !p && opt && opt.prato;
   abrirModal(`<div class="mh"><h3>${p ? 'Editar produto' : prato ? 'Novo prato' : 'Novo produto'}</h3><button class="btn sm ghost" data-a="fecharModal">✕</button></div><form id="fProd" data-rid="${p ? p.id : ''}"><div class="mb">
     <label class="f">Nome *<input name="nome" required value="${esc(p?.nome || '')}"></label>
-    <div class="grid2"><label class="f">Categoria *<select name="categoria" id="pCat" required><option value="">Escolha…</option>${cats.map(k => `<option ${k === catAtual ? 'selected' : ''}>${esc(k)}</option>`).join('')}${catFora ? `<option selected value="${esc(catAtual)}">${esc(catAtual)} (fora do cadastro)</option>` : ''}<option value="__nova">＋ Cadastrar nova categoria…</option></select></label><label class="f">Preço de venda (R$) *<input name="preco" required inputmode="decimal" autocomplete="off" value="${p ? n2(p.preco) : ''}"></label></div>
+    <div class="grid2"><label class="f">Categoria *${selCad('cat', 'categoria', 'pCat', catAtual).replace('<select ', '<select required ')}</label><label class="f">Preço de venda (R$) *<input name="preco" required inputmode="decimal" autocomplete="off" value="${p ? n2(p.preco) : ''}"></label></div>
     <label class="f">Conta de receita (plano de contas)<select name="contaReceita"><option value="">Automática pela categoria${p && contaReceitaProd(p.id) ? ' (' + esc(nomeConta(contaReceitaProd(p.id))) + ')' : ''}</option>${PLANO().filter(g => g.secao === 'receita').map(g => `<optgroup label="${esc(g.nome)}">${g.contas.filter(c => c.ativo !== false && !['r_servico','r_entrega'].includes(c.id)).map(c => `<option value="${c.id}" ${p && p.contaReceita === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</optgroup>`).join('')}</select></label>
     <label class="f">Tipo de custo (CMV)<select name="custoTipo"><option value="insumos" ${p && tipoCustoProd(p) === 'insumos' ? 'selected' : ''}>Custo insumos (pratos)</option><option value="bebidas" ${p && tipoCustoProd(p) === 'bebidas' ? 'selected' : ''}>Custo bebidas</option></select></label>
     <div class="grid2"><label class="f">Destino (impressora)<select name="destino"><option value="cozinha" ${p?.destino !== 'copa' ? 'selected' : ''}>Cozinha</option><option value="copa" ${p?.destino === 'copa' ? 'selected' : ''}>Copa / Bar</option></select></label><label class="f">Ordem na categoria<input name="ordem" inputmode="numeric" value="${esc(p?.ordem ?? '')}" placeholder="opcional"></label></div>
@@ -1196,7 +1209,7 @@ function modalProd(id, opt){
     fecharModal(); await gravar([{op: p ? 'update' : 'set', col:'produtos', id:nid, data: p ? d : Object.assign(d, {criadoEm:agora()})}], oc === 'ft' ? 'Prato criado · monte a ficha técnica' : 'Produto salvo');
     if (oc === 'ft') abrirReceita(null, {tipo:'ft', produtoId:nid, nome:d.nome}); };
   M_PROD_CUSTO();
-  { const sc = $('#pCat'); let ant = sc.value; sc.onchange = async () => { if (sc.value !== '__nova') { ant = sc.value; return; } const nome = await novaCategoria(); if (!nome) { sc.value = ant; return; } let o = [...sc.options].find(x => x.value === nome); if (!o) { o = new Option(nome, nome); sc.insertBefore(o, sc.querySelector('[value="__nova"]')); } sc.value = ant = nome; }; }
+  ligarSelCad('cat', 'pCat');
   if ($('#pDel')) $('#pDel').onclick = async () => { if (!confirm('Excluir o produto ' + p.nome + '? Para só esconder do garçom, desmarque “Ativo”.')) return; fecharModal(); await gravar([{op:'del', col:'produtos', id:p.id}], 'Produto excluído'); };
 }
 async function importar(){
@@ -2066,7 +2079,7 @@ async function backup(){
 
 /* importa um backup (ou o arquivo exportado da demonstração) escolhendo o que trazer */
 const BK_GRUPOS = [
-  {k:'fichas', t:'Cardápio, adicionais, insumos, subprodutos, fichas técnicas e fornecedores', cols:['produtos','adicionais','insumos','receitas','fornecedores'], cfg:['vinculos','categorias'], on:true},
+  {k:'fichas', t:'Cardápio, adicionais, insumos, subprodutos, fichas técnicas e fornecedores', cols:['produtos','adicionais','insumos','receitas','fornecedores'], cfg:['vinculos','categorias','gruposIns'], on:true},
   {k:'clientes', t:'Clientes (tele-entrega / retirada)', cols:['clientes'], cfg:[], on:true},
   {k:'fin', t:'Plano de contas, lançamentos financeiros e inventários', cols:['lancamentos','anexos'], cfg:['plano','financeiro','inventarios','planoHist'], on:false},
   {k:'geral', t:'Dados gerais e impressoras', cols:[], cfg:['geral','impressoras'], on:false}
@@ -2174,11 +2187,10 @@ R.insumos = () => {
 };
 const n3 = v => (+v || 0).toLocaleString('pt-BR', {minimumFractionDigits:3, maximumFractionDigits:3});
 function modalIns(id){
-  const x = id ? insById(id) : null; const grupos = [...new Set(S.insumos.map(i => i.grupo).filter(Boolean))];
+  const x = id ? insById(id) : null;
   abrirModal(`<div class="mh"><h3>${x ? 'Editar insumo' : 'Novo insumo'}</h3><button class="btn sm ghost" data-a="fecharModal">✕</button></div><form id="fIns" class="ed" autocomplete="off"><div class="mb">
     <label class="f">Nome *<input name="nome" required value="${esc(x?.nome || '')}"></label>
-    <div class="grid3"><label class="f">Unidade<select name="unid">${['kg','L','un'].map(u => `<option ${x?.unid === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label><label class="f">Preço (R$ por unidade) *<input name="preco" inputmode="decimal" autocomplete="off" value="${x && +x.preco ? n2(x.preco) : ''}"></label><label class="f">Grupo<input name="grupo" list="dlGrp" value="${esc(x?.grupo || '')}"></label></div>
-    <datalist id="dlGrp">${grupos.map(g => `<option>${esc(g)}</option>`).join('')}</datalist>
+    <div class="grid3"><label class="f">Unidade<select name="unid">${['kg','L','un'].map(u => `<option ${x?.unid === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label><label class="f">Preço (R$ por unidade) *<input name="preco" inputmode="decimal" autocomplete="off" value="${x && +x.preco ? n2(x.preco) : ''}"></label><label class="f">Grupo${selCad('gi', 'grupo', 'iGrp', x?.grupo || '')}</label></div>
     <div class="grid2"><label class="f">Peso bruto (comprado)<input name="bruto" inputmode="decimal" autocomplete="off" value="${x && +x.bruto ? n3(x.bruto) : '1,000'}"></label><label class="f">Peso líquido (aproveitado)<input name="liquido" inputmode="decimal" autocomplete="off" value="${x && +x.liquido ? n3(x.liquido) : ''}" placeholder="igual ao bruto se não tem perda"></label></div>
     <div class="grid2"><label class="f">Fornecedor<input name="fornecedor" list="dlFornI" value="${esc(x?.fornecedor || '')}"></label><label class="f">Tipo de custo (CMV)<select name="custoTipo"><option value="insumos" ${x && tipoCustoIns(x) === 'insumos' ? 'selected' : ''}>Custo insumos</option><option value="bebidas" ${x && tipoCustoIns(x) === 'bebidas' ? 'selected' : ''}>Custo bebidas</option><option value="embalagens" ${x && tipoCustoIns(x) === 'embalagens' ? 'selected' : ''}>Custo embalagens</option><option value="despesa" ${x && tipoCustoIns(x) === 'despesa' ? 'selected' : ''}>Material / despesa (fora do CMV)</option></select></label></div><datalist id="dlFornI">${S.fornecedores.map(f => `<option>${esc(f.nome)}</option>`).join('')}</datalist></div>
     <div class="mf">${x ? `<button type="button" class="btn danger" id="iDel">Excluir</button><span class="sp"></span>` : ''}<button type="button" class="btn" data-a="fecharModal">Voltar</button><button class="btn pri">Salvar</button></div></form>`);
@@ -2188,12 +2200,13 @@ function modalIns(id){
   $('#fIns .mf').insertAdjacentHTML('afterbegin', `<span id="autoIns" class="small muted" style="margin-right:auto">${x ? 'Salvamento automático ligado' : 'Preencha o nome: o insumo é salvo automaticamente'}</span>`);
   const salvarIns = async (fechar) => { clearTimeout(insTimer); insTimer = null; const f = Object.fromEntries(new FormData(fI)); if (!f.nome.trim()) { if (fechar) toast('Informe o nome do insumo', 1); return; }
     const preco = r2(num(f.preco));
-    const d = {nome:f.nome.trim(), unid:f.unid, preco, grupo:f.grupo.trim(), bruto:num(f.bruto), liquido:num(f.liquido), fornecedor:f.fornecedor.trim(), custoTipo:f.custoTipo || 'insumos', atualizadoEm:agora()};
+    const d = {nome:f.nome.trim(), unid:f.unid, preco, grupo:f.grupo === '__nova' ? (x?.grupo || '') : f.grupo.trim(), bruto:num(f.bruto), liquido:num(f.liquido), fornecedor:f.fornecedor.trim(), custoTipo:f.custoTipo || 'insumos', atualizadoEm:agora()};
     if (!insId || precoBase !== preco) { d.precoEm = agora(); if (precoBase) d.precoAnterior = precoBase; }
     const novo = !insId; if (novo) insId = uid(); precoBase = preco;
     if (fechar) fecharModal(); else { const st = $('#autoIns'); if (st) st.textContent = 'salvando…'; }
     const r = await gravar([{op: novo ? 'set' : 'update', col:'insumos', id:insId, data:d}], fechar ? 'Insumo salvo' : undefined);
     const st = $('#autoIns'); if (st) st.textContent = r === 'ok' ? 'Salvo automaticamente às ' + new Date().toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : 'Salvo (sincronizando com a nuvem…)'; };
+  ligarSelCad('gi', 'iGrp', () => fI.dispatchEvent(new Event('change')));
   fI.addEventListener('change', () => { clearTimeout(insTimer); insTimer = setTimeout(() => salvarIns(false), 300); });
   fI.onsubmit = async e => { e.preventDefault(); await salvarIns(true); };
   if ($('#iDel')) $('#iDel').onclick = async () => { clearTimeout(insTimer); insTimer = null; if (usosRef('i:' + x.id).total) return modalUsos('i:' + x.id, x.nome, 'insumo'); if (!confirm('Excluir ' + x.nome + '?')) return; fecharModal(); await gravar([{op:'del', col:'insumos', id:x.id}], 'Excluído'); };
@@ -2943,7 +2956,7 @@ const ACOES = {
   vMes: () => { const d = diaOp(); V.p.de = d.slice(0, 8) + '01'; V.p.ate = d; render(); },
   vAtualiza: () => { VD = null; render(); },
   impF: f => { V.p.f = f; render(); }, verImp: id => verImp(id), reimp: id => reimp(id), cancImp: id => cancImp(id),
-  novaCat: () => novaCategoria(), renCat: k => renomearCategoria(k), exclCat: k => excluirCategoria(k), salvarCatsIni: () => salvarCats(CATS(), [], 'Cadastro de categorias salvo'),
+  novaCat: () => novoItemCad(kView()), renCat: x => renomearItemCad(kView(), x), exclCat: x => excluirItemCad(kView(), x), salvarCatsIni: () => salvarLista(kView(), LISTA(kView()), [], 'Cadastro salvo'),
   novoProd: () => modalProd(), editCMV: id => modalEditCMV(id), novoPrato: () => modalProd(null, {prato:true}), editProd: id => modalProd(id), importar: () => importar(),
   novoAd: () => modalAd(), editAd: id => modalAd(id),
   teste: async k => { const p = IMPR()[k]; if (!p.ip && NUVEM) return toast('Informe e salve o IP da impressora primeiro', 1); await gravar([job(k, 'teste', 'Teste ' + DESTINOS[k], tkTeste(k, p))], 'Teste enviado para ' + DESTINOS[k]); },
