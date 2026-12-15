@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.18.0";
+const VERSAO = "3.18.1";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -2312,7 +2312,7 @@ R.cmv = () => {
   const cats = {}; rows.forEach(x => (cats[x.p.categoria] = cats[x.p.categoria] || []).push(x));
   const ads = [...S.adicionais].sort((a, b) => a.nome.localeCompare(b.nome));
   const optsAd = sel => `<option value="">—</option><optgroup label="Insumos">${[...S.insumos].sort((a, b) => a.nome.localeCompare(b.nome)).map(i => `<option value="i:${i.id}" ${sel === 'i:' + i.id ? 'selected' : ''}>${esc(i.nome)}</option>`).join('')}</optgroup><optgroup label="Subprodutos">${sps().map(s => `<option value="s:${s.id}" ${sel === 's:' + s.id ? 'selected' : ''}>${esc(s.nome)}</option>`).join('')}</optgroup>`;
-  const corpoCMV = lista => lista.map(([g, xs], k, arr) => (arr[k].bloco && (k === 0 || arr[k - 1].bloco !== arr[k].bloco) ? `<tr class="cat"><td colspan="9" style="background:${({Comidas:'#FFF1D6', Bebidas:'#E8F1FB', Drinks:'#F1E8FB'})[arr[k].bloco]};font-size:15px;letter-spacing:.06em;text-transform:uppercase;font-weight:800">${arr[k].bloco}</td></tr>` : '') + `<tr class="cat"><td colspan="9" style="padding-left:22px">${esc(g)}</td></tr>` + xs.map(({p, c}) => { const pr = precif(+p.preco, c.custo); return `<tr><td><b>${esc(p.nome)}</b><div class="small muted">${c.fonte === 'ft' ? 'ficha técnica' : 'custo de compra'}</div></td>
+  const corpoCMV = lista => lista.map(([g, xs], k, arr) => (arr[k].bloco && (k === 0 || arr[k - 1].bloco !== arr[k].bloco) && !arr.some(o => o.bloco === arr[k].bloco && catIgual(o[0], arr[k].bloco)) ? `<tr class="cat"><td colspan="9" style="background:${({Comidas:'#FFF1D6', Bebidas:'#E8F1FB', Drinks:'#F1E8FB'})[arr[k].bloco]};font-size:15px;letter-spacing:.06em;text-transform:uppercase;font-weight:800">${arr[k].bloco}</td></tr>` : '') + `<tr class="cat"><td colspan="9" style="padding-left:22px">${esc(g)}</td></tr>` + xs.map(({p, c}) => { const pr = precif(+p.preco, c.custo); return `<tr><td><b>${esc(p.nome)}</b><div class="small muted">${c.fonte === 'ft' ? 'ficha técnica' : 'custo de compra'}</div></td>
     <td class="r num">${c.fonte === 'ft' ? `<a href="#" class="lk" data-a="abrirRec" data-id="${c.ft.id}" title="Abrir a ficha técnica">${c.custo ? brl(c.custo) : 'completar ficha'}</a>` : `<input class="inp num" style="width:110px;text-align:right" data-cc="${p.id}" inputmode="decimal" autocomplete="off" value="${+p.custoCompra ? n2(p.custoCompra) : ''}" placeholder="R$ custo">`}</td>
     <td class="r num">${brl(p.preco)}</td><td class="r num"><span class="cmvp ${c.custo ? (pr.acima ? 'err' : 'ok') : ''}">${c.custo ? pct(c.custo, +p.preco) : ''}</span></td><td class="r num">${c.custo ? brl(pr.mb) : ''}</td><td class="r num" style="${pr.ml < 0 && c.custo ? 'color:var(--red)' : ''}">${c.custo ? brl(pr.ml) + `<div class="small muted">${n2(pr.mlPct * 100)}%</div>` : ''}</td><td class="r num">${c.custo ? brl(pr.sug) : ''}</td><td>${chipCMV(c.custo, pr)}</td><td class="r no-print"><button class="btn sm" data-a="editCMV" data-id="${p.id}">Editar</button></td></tr>`; }).join('')).join('');
   const sobre = catsCMV(cats).filter(o => o.bloco === 'Sobremesas');
