@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.22.2";
+const VERSAO = "3.23.0";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -500,7 +500,7 @@ function entrar(){
   D1('geral', 'geral'); D1('impressoras', 'impressoras');
   ouvirImpressoes();
   if (U.perfil !== 'garcom') { L('clientes'); D1('agente', 'agente'); D1('plano', 'plano'); D1('financeiro', 'fin'); if (U.perfil === 'admin') D1('planoHist', 'planoHist'); }
-  if (U.perfil === 'admin') { L('lancamentos'); L('fornecedores'); L('insumos'); L('receitas'); D1('ia', 'ia'); D1('inventarios', 'inventarios'); D1('vinculos', 'vinculos'); D1('categorias', 'catCad'); D1('gruposIns', 'grpCad'); }
+  if (U.perfil === 'admin') { L('lancamentos'); L('fornecedores'); L('insumos'); L('receitas'); D1('ia', 'ia'); D1('inventarios', 'inventarios'); D1('vinculos', 'vinculos'); D1('categorias', 'catCad'); D1('vendasExt', 'vendasExt'); D1('gruposIns', 'grpCad'); }
   if (U.perfil === 'admin' && NUVEM) L('usuarios');
   if (!VIEWS[V.view] && V.view !== 'comanda' || (VIEWS[V.view] && !pode(V.view))) V = {view:'mesas', p:{}};
   desenharMenu(); desenharTopo(); render();
@@ -2222,7 +2222,7 @@ async function backup(){
 
 /* importa um backup (ou o arquivo exportado da demonstração) escolhendo o que trazer */
 const BK_GRUPOS = [
-  {k:'fichas', t:'Cardápio, adicionais, insumos, subprodutos, fichas técnicas e fornecedores', cols:['produtos','adicionais','insumos','receitas','fornecedores'], cfg:['vinculos','categorias','gruposIns'], on:true},
+  {k:'fichas', t:'Cardápio, adicionais, insumos, subprodutos, fichas técnicas e fornecedores', cols:['produtos','adicionais','insumos','receitas','fornecedores'], cfg:['vinculos','categorias','gruposIns','vendasExt'], on:true},
   {k:'clientes', t:'Clientes (tele-entrega / retirada)', cols:['clientes'], cfg:[], on:true},
   {k:'fin', t:'Plano de contas, lançamentos financeiros e inventários', cols:['lancamentos','anexos'], cfg:['plano','financeiro','inventarios','planoHist'], on:false},
   {k:'geral', t:'Dados gerais e impressoras', cols:[], cfg:['geral','impressoras'], on:false}
@@ -2922,6 +2922,73 @@ function modalItemCompras(ref){
    ====================================================================== */
 const novoPerRK = () => { const m = new Date().getMonth(); return {ano:new Date().getFullYear(), per:{tipo:'mes', mes:m, tri:Math.floor(m / 3), sem:Math.floor(m / 6), de:0, ate:m}, base:'fat', todos:true, cats:[], grafTodos:false, ord:{k:'cmv', d:-1}, chave:'', dados:null, carregando:false, erro:''}; };
 const RKF = novoPerRK();
+
+/* ============ VENDAS IMPORTADAS DE OUTRO SISTEMA (Saipos: relatório "Itens vendidos" em Excel) ============
+   Guardadas em config/vendasExt: {meses:{'2026-11':{origem, arquivo, de, ate, itens:[{nome,q,v,pct,pid}], adic:[{grupo,nome,q,v}], total}}, mapa:{nomeNormalizado: produtoId}}
+   Entram no Ranking CMV · Curva ABC junto com as vendas fechadas no caixa. Não lançam receita na DRE. */
+const VEXT = () => S.vendasExt || {meses:{}, mapa:{}};
+const nNome = t => semAcento(String(t || '')).replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const STOP_N = new Set(['de','do','da','dos','das','c','com','e','o','a']);
+const toks = t => nNome(t).split(' ').filter(x => x && !STOP_N.has(x));
+function bigr(t){ const x = toks(t).join(''); const m = []; for (let i = 0; i < x.length - 1; i++) m.push(x.slice(i, i + 2)); return m; }
+function dice(a, b){ const A = bigr(a), B = bigr(b); if (!A.length || !B.length) return 0; const c = {}; A.forEach(x => c[x] = (c[x] || 0) + 1); let n = 0; B.forEach(x => { if (c[x]) { c[x]--; n++; } }); return 2 * n / (A.length + B.length); }
+/* acha o produto do cadastro para um nome do Saipos: {pid, nivel:'salvo'|'exato'|'conferir'|''} */
+function casarProduto(nome){
+  const ps = S.produtos; const k = nNome(nome); const mapa = VEXT().mapa || {};
+  if (mapa[k] && ps.some(p => p.id === mapa[k])) return {pid:mapa[k], nivel:'salvo'};
+  let p = ps.find(x => nNome(x.nome) === k); if (p) return {pid:p.id, nivel:'exato'};
+  p = ps.find(x => nNome(x.nome) === 'dog ' + k); if (p) return {pid:p.id, nivel:'conferir'};
+  const tk = toks(nome); if (tk.length) { const cand = ps.map(x => ({x, t:toks(x.nome)})).filter(o => tk.every(w => o.t.includes(w))).sort((a, b) => a.t.length - b.t.length);
+    if (cand.length && (cand.length === 1 || cand[0].t.length < cand[1].t.length)) return {pid:cand[0].x.id, nivel:'conferir'};
+    const QUALIF = /^(ou|brut|moscatel|champagne|champanhe|espumante|garrafa|lata|latao|long|neck|\d+ml|\d+l|unidade|un|dose)$/; const inv = ps.map(x => ({x, t:toks(x.nome)})).filter(o => o.t.length >= 2 && o.t.every(w => tk.includes(w)) && tk.filter(w => !o.t.includes(w)).every(w => QUALIF.test(w))).sort((a, b) => b.t.length - a.t.length);
+    if (inv.length && (inv.length === 1 || inv[0].t.length > inv[1].t.length)) return {pid:inv[0].x.id, nivel:'conferir'}; }
+  const best = ps.map(x => ({x, d:dice(nome, x.nome)})).sort((a, b) => b.d - a.d)[0]; if (best && best.d >= 0.78) return {pid:best.x.id, nivel:'conferir'};
+  return {pid:'', nivel:''}; }
+/* lê a planilha "Itens vendidos" do Saipos */
+async function carregarXLSX(){ if (window.XLSX) return window.XLSX; await new Promise((ok, erro) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; sc.onload = ok; sc.onerror = () => erro(new Error('não foi possível carregar o leitor de Excel (verifique a internet)')); document.head.appendChild(sc); }); return window.XLSX; }
+function lerSaipos(linhas){
+  const txt = v => String(v == null ? '' : v).trim(); const nume = v => typeof v === 'number' ? v : num(String(v || '').replace(/[^\d,.-]/g, ''));
+  let de = '', ate = ''; const iDt = linhas.findIndex(r => /data inicial/i.test(txt(r[0]))); if (iDt >= 0 && linhas[iDt + 1]) { const br = t => { const m = txt(t).match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; }; de = br(linhas[iDt + 1][0]); ate = br(linhas[iDt + 1][1]); }
+  const iH = linhas.findIndex(r => /^itens$/i.test(txt(r[0])) && /quantidade/i.test(txt(r[1]))); if (iH < 0) throw new Error('não achei a tabela "Itens / Quantidade / Valor Total" na planilha');
+  const itens = [], adic = []; let grupo = null, total = 0;
+  for (let i = iH + 1; i < linhas.length; i++) { const r = linhas[i]; const a = txt(r[0]);
+    if (!a) { if (r[2] != null && typeof r[2] === 'number' && !r[0] && !r[1]) total = r[2]; continue; }
+    if (r[1] == null || r[1] === '') { grupo = a; continue; } /* título de grupo de adicionais */
+    const o = {nome:a.replace(/^-\s*/, '').trim(), q:nume(r[1]), v:r2(nume(r[2])), pct:nume(r[3])};
+    if (grupo || /^-\s/.test(a)) adic.push(Object.assign(o, {grupo:grupo || 'Adicionais'})); else itens.push(o); }
+  return {de, ate, itens, adic, total}; }
+async function importarSaipos(arq){
+  try { toast('Lendo a planilha…'); const X = await carregarXLSX(); const wb = X.read(await arq.arrayBuffer(), {type:'array'}); const ws = wb.Sheets[wb.SheetNames[0]];
+    const d = lerSaipos(X.utils.sheet_to_json(ws, {header:1, raw:true, defval:null})); if (!d.itens.length) return toast('Nenhum item encontrado na planilha', 1);
+    d.arquivo = arq.name; d.itens.forEach(i => Object.assign(i, casarProduto(i.nome))); modalSaipos(d); }
+  catch (e) { console.error(e); toast('Não consegui ler o arquivo: ' + e.message, 1); } }
+function modalSaipos(d, mesFixo){
+  const mes = mesFixo || (d.de || hoje()).slice(0, 7); const ps = prodsOrdenados(); const ja = VEXT().meses || {};
+  const opts = sel => `<option value="">— sem vínculo (fica só com o nome) —</option>` + ps.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.categoria)} › ${esc(p.nome)}</option>`).join('');
+  const nv = n => n === 'salvo' || n === 'exato' ? '<span class="chip ok">ok</span>' : n === 'conferir' ? '<span class="chip conta">conferir</span>' : '<span class="chip err">sem par</span>';
+  const totI = r2(d.itens.reduce((s, i) => s + i.v, 0)), totA = r2(d.adic.reduce((s, i) => s + i.v, 0));
+  abrirModal(`<div class="mh"><h3>Importar vendas do Saipos</h3><button class="btn sm ghost" data-a="fecharModal">✕</button></div><div class="mb">
+    <div class="row" style="gap:16px;flex-wrap:wrap;align-items:flex-end"><label class="f" style="margin:0">Mês das vendas<input type="month" id="sxMes" value="${mes}" style="width:190px"></label>
+      <div class="small muted">${esc(d.arquivo || '')}${d.de ? ` · ${dataBR(d.de)} a ${dataBR(d.ate)}` : ''}<br><b>${d.itens.length}</b> pratos/bebidas · ${d.itens.reduce((s, i) => s + i.q, 0)} unidades · <b>${brl(totI)}</b>${d.adic.length ? ` · adicionais ${brl(totA)}` : ''}</div></div>
+    <div id="sxAviso">${ja[mes] ? `<div class="card pad" style="margin-top:10px;background:var(--yel-soft);border-color:#F2D27A">Já existem vendas importadas para <b>${nomeMes(mes)}</b>. Salvar <b>substitui</b> a importação anterior desse mês.</div>` : ''}</div>
+    <p class="small muted" style="margin:10px 0 6px">Confira o vínculo de cada item com o produto do cadastro (é ele que traz o custo da ficha técnica). Os vínculos ficam salvos para os próximos meses.</p>
+    <div class="row" style="gap:6px;margin-bottom:8px" id="sxFil"><button type="button" class="btn sm dark" data-f="">Todos</button><button type="button" class="btn sm" data-f="conferir">Conferir</button><button type="button" class="btn sm" data-f="sem">Sem par</button><span class="small muted" id="sxCont" style="align-self:center"></span></div>
+    <div class="tw"><table class="t"><thead><tr><th>Item no Saipos</th><th class="r">Qtd</th><th class="r">Valor</th><th>Produto do cadastro</th><th></th></tr></thead><tbody>${d.itens.map((i, k) => `<tr data-sx="${k}" data-nv="${i.pid ? i.nivel : 'sem'}"><td><b>${esc(i.nome)}</b></td><td class="r num">${i.q}</td><td class="r num">${brl(i.v)}</td><td><select class="inp" data-sxp="${k}" style="min-height:34px;padding:4px 8px;width:100%;min-width:320px">${opts(i.pid)}</select></td><td data-sxn="${k}">${nv(i.pid ? i.nivel : '')}</td></tr>`).join('')}</tbody></table></div>
+    ${d.adic.length ? `<details style="margin-top:10px"><summary class="small" style="cursor:pointer"><b>Adicionais (${d.adic.length})</b> · ${brl(totA)} · guardados como informação, fora do ranking</summary><div class="small muted" style="margin-top:6px">${d.adic.map(a => `${esc(a.grupo)}: ${esc(a.nome)} ${a.q}× ${brl(a.v)}`).join(' · ')}</div></details>` : ''}
+  </div><div class="mf"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button type="button" class="btn pri" id="sxOk">Salvar vendas de ${nomeMes(mes)}</button></div>`, 'xwide');
+  const cont = () => { const n = {ok:0, c:0, s:0}; d.itens.forEach(i => { if (!i.pid) n.s++; else if (i.nivel === 'conferir') n.c++; else n.ok++; }); $('#sxCont').textContent = `${n.ok} ok · ${n.c} conferir · ${n.s} sem par`; };
+  document.querySelectorAll('[data-sxp]').forEach(sl => sl.onchange = () => { const i = d.itens[+sl.dataset.sxp]; i.pid = sl.value; i.nivel = sl.value ? 'salvo' : ''; const tr = sl.closest('tr'); tr.dataset.nv = sl.value ? 'salvo' : 'sem'; $(`[data-sxn="${sl.dataset.sxp}"]`).innerHTML = nv(i.pid ? 'salvo' : ''); cont(); });
+  document.querySelectorAll('#sxFil [data-f]').forEach(b => b.onclick = () => { document.querySelectorAll('#sxFil [data-f]').forEach(x => x.classList.toggle('dark', x === b)); const f = b.dataset.f; document.querySelectorAll('[data-sx]').forEach(tr => tr.style.display = !f || tr.dataset.nv === f ? '' : 'none'); });
+  const mesInp = $('#sxMes'); mesInp.addEventListener('change', () => { const m = mesInp.value; $('#sxOk').textContent = 'Salvar vendas de ' + nomeMes(m); $('#sxAviso').innerHTML = (VEXT().meses || {})[m] && m !== mesFixo ? `<div class="card pad" style="margin-top:10px;background:var(--yel-soft);border-color:#F2D27A">Já existem vendas importadas para <b>${nomeMes(m)}</b>. Salvar <b>substitui</b> a importação anterior desse mês.</div>` : ''; });
+  cont();
+  $('#sxOk').onclick = async () => { const m = mesInp.value; if (!/^\d{4}-\d{2}$/.test(m)) return toast('Escolha o mês das vendas', 1);
+    const atual = VEXT(); const meses = Object.assign({}, atual.meses || {}); const mapa = Object.assign({}, atual.mapa || {});
+    d.itens.forEach(i => { const k = nNome(i.nome); if (i.pid) mapa[k] = i.pid; else delete mapa[k]; });
+    meses[m] = {origem:'Saipos', arquivo:d.arquivo || '', de:d.de || '', ate:d.ate || '', total:d.total || r2(totI + totA), itens:d.itens.map(i => ({nome:i.nome, q:i.q, v:i.v, pct:i.pct || 0, pid:i.pid || ''})), adic:d.adic.map(a => ({grupo:a.grupo, nome:a.nome, q:a.q, v:a.v})), em:agora(), por:U.nome};
+    fecharModal(); await gravar([{op:'set', col:'config', id:'vendasExt', data:{meses, mapa, atualizadoEm:agora()}}], `Vendas de ${nomeMes(m)} importadas · ${d.itens.length} itens · ${brl(totI)}`); RKF.chave = ''; render(); }; }
+async function excluirVendasExt(m){ if (!confirm('Excluir as vendas importadas de ' + nomeMes(m) + '? Os vínculos com os produtos continuam salvos.')) return; const atual = VEXT(); const meses = Object.assign({}, atual.meses || {}); delete meses[m]; await gravar([{op:'set', col:'config', id:'vendasExt', data:{meses, mapa:atual.mapa || {}, atualizadoEm:agora()}}], 'Importação excluída'); }
+/* itens importados dentro do período [ini, fim] */
+function vendasExtPeriodo(ini, fim){ const ms = VEXT().meses || {}; return Object.keys(ms).filter(m => m >= ini.slice(0, 7) && m <= fim.slice(0, 7)).flatMap(m => ms[m].itens || []); }
 async function rkCarregar(){
   const [ini, fim] = faixaDatas(RKF); const k = ini + '|' + fim; if (RKF.carregando || RKF.chave === k) return;
   RKF.carregando = true; RKF.erro = '';
@@ -2933,6 +3000,8 @@ function rkLinhas(){
   const m = {};
   (RKF.dados || []).forEach(c => (c.itensResumo || []).forEach(i => { const p = S.produtos.find(x => x.id === i.produtoId) || S.produtos.find(x => x.nome === i.nome); const k = p ? p.id : 'n:' + i.nome;
     const o = m[k] = m[k] || {p, nome:p ? p.nome : i.nome, cat:(p && p.categoria) || i.categoria || '', q:0, fat:0}; o.q += +i.qtd || 0; o.fat = r2(o.fat + (+i.total || 0)); }));
+  if (RKF.ext !== false) { const [i0, i1] = faixaDatas(RKF); vendasExtPeriodo(i0, i1).forEach(i => { const p = i.pid ? S.produtos.find(x => x.id === i.pid) : null; const k = p ? p.id : 'n:' + i.nome;
+    const o = m[k] = m[k] || {p, nome:p ? p.nome : i.nome, cat:p ? p.categoria || '' : '(sem vínculo)', q:0, fat:0}; o.q += +i.q || 0; o.fat = r2(o.fat + (+i.v || 0)); o.ext = true; }); }
   if (RKF.todos) S.produtos.filter(p => p.ativo !== false).forEach(p => { if (!m[p.id]) m[p.id] = {p, nome:p.nome, cat:p.categoria || '', q:0, fat:0}; });
   const meta = (+FIN().metaCMV || 30) / 100;
   let l = Object.values(m).map(o => { const cu = o.p ? custoProduto(o.p) : {custo:0}; const custo = +cu.custo || 0; const preco = o.q ? o.fat / o.q : (o.p ? +o.p.preco || 0 : 0);
@@ -2950,8 +3019,11 @@ R.ranking = () => {
   const filtros = `<div class="card pad no-print" style="margin-bottom:14px"><div class="row" style="gap:16px;align-items:flex-end;flex-wrap:wrap">
     ${pkPeriodo('pkRk', F)}
     <div>${lbl('Curva ABC por')}<div class="row" style="gap:6px"><button class="btn sm ${F.base === 'fat' ? 'dark' : ''}" data-a="rkBase" data-id="fat">Faturamento</button><button class="btn sm ${F.base === 'mar' ? 'dark' : ''}" data-a="rkBase" data-id="mar">Margem bruta</button></div></div>
+    <div style="align-self:flex-end"><button type="button" class="btn yel" data-a="sxImp">Importar vendas (Saipos)</button><input type="file" id="fileSx" accept=".xlsx,.xls,.csv" class="hide"></div>
     <label class="row small" style="gap:6px;align-self:center"><input type="checkbox" id="rkTodos" ${F.todos ? 'checked' : ''} style="accent-color:var(--red)"> Mostrar também os pratos sem venda no período</label></div>
-    <div class="small muted" style="margin-top:8px">${esc(rotuloPer(F.per, F.ano))} · vendas fechadas no caixa × custo atual das fichas técnicas e custos de compra (sem adicionais, serviço e entrega)</div></div>`;
+    ${(() => { const ms = VEXT().meses || {}; const ks = Object.keys(ms).sort().reverse(); if (!ks.length) return ''; const [i0, i1] = faixaDatas(F);
+      return `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"><label class="row small" style="gap:6px"><input type="checkbox" id="rkExt" ${F.ext !== false ? 'checked' : ''} style="accent-color:var(--red)"> <b>Incluir vendas importadas</b></label>${ks.map(m => { const x = ms[m], dentro = m >= i0.slice(0, 7) && m <= i1.slice(0, 7); return `<span class="chip ${dentro ? 'info' : 'neu'}" style="font-size:12.5px;gap:6px">${nomeMes(m)} · ${esc(x.origem || '')} · ${brl((x.itens || []).reduce((s, i) => s + (+i.v || 0), 0))} <a href="#" data-a="sxVer" data-id="${m}" title="Conferir os vínculos">vínculos</a> <a href="#" data-a="sxDel" data-id="${m}" title="Excluir esta importação" style="color:var(--red)">✕</a></span>`; }).join('')}</div>`; })()}
+    <div class="small muted" style="margin-top:8px">${esc(rotuloPer(F.per, F.ano))} · vendas fechadas no caixa${F.ext !== false && vendasExtPeriodo(...faixaDatas(F)).length ? ' + vendas importadas' : ''} × custo atual das fichas técnicas e custos de compra (sem adicionais, serviço e entrega)</div></div>`;
   if (F.carregando || F.dados === null) return filtros + `<div class="card pad"><div class="empty">Carregando as vendas do período…</div></div>`;
   const {l, meta} = rkLinhas(); const vend = l.filter(x => x.q > 0);
   const fat = r2(vend.reduce((s, x) => s + x.fat, 0)), cus = r2(vend.reduce((s, x) => s + x.custoTot, 0)), fatC = r2(vend.filter(x => !x.semCusto).reduce((s, x) => s + x.fat, 0));
@@ -2977,7 +3049,7 @@ R.ranking = () => {
   return filtros + `
   ${F.erro ? `<div class="card pad" style="margin-bottom:12px;background:#FDE2E1">Não foi possível carregar as vendas: ${esc(F.erro)}</div>` : ''}
   <div class="kpis" style="margin-bottom:14px">
-    <div class="card kpi"><small>Faturamento em produtos</small><b class="num">${brl(fat)}</b><span class="small muted">${vend.reduce((s, x) => s + x.q, 0)} itens vendidos · ${(F.dados || []).length} vendas</span></div>
+    <div class="card kpi"><small>Faturamento em produtos</small><b class="num">${brl(fat)}</b><span class="small muted">${vend.reduce((s, x) => s + x.q, 0)} itens vendidos · ${(F.dados || []).length} vendas no caixa${F.ext !== false && vendasExtPeriodo(...faixaDatas(F)).length ? ' + importadas' : ''}</span></div>
     <div class="card kpi"><small>CMV ponderado do período</small><b class="num" style="color:${cmvP > meta ? 'var(--red)' : 'var(--ok)'}">${n2(cmvP * 100)}%</b><span class="small muted">meta ${n2(meta * 100)}% · pesa o que mais vende</span></div>
     <div class="card kpi"><small>Margem bruta (vendas − custo)</small><b class="num">${brl(fatC - cus)}</b><span class="small muted">${fatC ? n2((fatC - cus) / fatC * 100) + '% · só pratos com custo' : ''}</span></div>
     <div class="card kpi"><small>Pratos acima da meta</small><b class="num" style="${acima.length ? 'color:var(--red)' : ''}">${acima.length}</b><span class="small muted">${fat ? n2(fatAcima / fat * 100) + '% do faturamento' : ''}</span></div></div>
@@ -3097,6 +3169,7 @@ const ACOES = {
   vMes: () => { const d = diaOp(); V.p.de = d.slice(0, 8) + '01'; V.p.ate = d; render(); },
   vAtualiza: () => { VD = null; render(); },
   impF: f => { V.p.f = f; render(); }, verImp: id => verImp(id), reimp: id => reimp(id), cancImp: id => cancImp(id),
+  sxImp: () => { const i = $('#fileSx'); i.value = ''; i.onchange = () => { if (i.files[0]) importarSaipos(i.files[0]); }; i.click(); }, sxDel: m => excluirVendasExt(m), sxVer: m => { const x = (VEXT().meses || {})[m]; if (!x) return; modalSaipos({de:x.de, ate:x.ate, arquivo:x.arquivo, total:x.total, adic:x.adic || [], itens:(x.itens || []).map(i => Object.assign({}, i, {nivel:i.pid ? 'salvo' : ''}))}, m); },
   novaCat: () => novoItemCad(kView()), renCat: x => renomearItemCad(kView(), x), exclCat: x => excluirItemCad(kView(), x), salvarCatsIni: () => salvarLista(kView(), LISTA(kView()), [], 'Cadastro salvo'),
   novoProd: () => modalProd(), editCMV: id => modalEditCMV(id), novoPrato: () => modalProd(null, {prato:true}), editProd: id => modalProd(id), importar: () => importar(),
   novoAd: () => modalAd(), editAd: id => modalAd(id),
@@ -3168,6 +3241,7 @@ document.addEventListener('change', async e => { const el = e.target;
   if (el.id === 'dSoValor') { DREF.soValor = el.checked; render(); }
   if (el.id === 'dAV') { DREF.av = el.checked; render(); } if (el.id === 'dAH') { DREF.ah = el.checked; render(); }
  if (el.id === 'lBase') { LF().base = el.value; render(); } if (el.id === 'lVDe') { LF().vDe = el.value; render(); } if (el.id === 'lVAte') { LF().vAte = el.value; render(); }
+ if (el.id === 'rkExt') { RKF.ext = el.checked; render(); }
  if (el.id === 'rkAno') { RKF.ano = +el.value; render(); } if (el.id === 'rkIdx') { RKF.per[RKF.per.tipo] = +el.value; render(); } if (el.id === 'rkDe') { RKF.per.de = +el.value; if (RKF.per.ate < RKF.per.de) RKF.per.ate = RKF.per.de; render(); } if (el.id === 'rkAte') { RKF.per.ate = +el.value; if (RKF.per.de > RKF.per.ate) RKF.per.de = RKF.per.ate; render(); } if (el.id === 'rkTodos') { RKF.todos = el.checked; render(); } if (el.id === 'rcAno') { RCF.ano = +el.value; render(); } if (el.id === 'rcIdx') { RCF.per[RCF.per.tipo] = +el.value; render(); } if (el.id === 'rcDe') { RCF.per.de = +el.value; if (RCF.per.ate < RCF.per.de) RCF.per.ate = RCF.per.de; render(); } if (el.id === 'rcAte') { RCF.per.ate = +el.value; if (RCF.per.de > RCF.per.ate) RCF.per.de = RCF.per.ate; render(); } if (el.id === 'rcSoPer') { RCF.soPer = el.checked; render(); } if (el.id === 'lAno') { LF().ano = +el.value; render(); } if (el.id === 'lIdx') { LF().per[LF().per.tipo] = +el.value; render(); } if (el.id === 'lDe') { const P = LF().per; P.de = +el.value; if (P.ate < P.de) P.ate = P.de; render(); } if (el.id === 'lAte') { const P = LF().per; P.ate = +el.value; if (P.de > P.ate) P.de = P.ate; render(); } 
 });
 new MutationObserver(() => ligarForms()).observe($('#view'), {childList:true});
