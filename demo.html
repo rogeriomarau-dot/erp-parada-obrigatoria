@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.20.0";
+const VERSAO = "3.20.1";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1573,7 +1573,12 @@ function modalLanc(tipo, id){
     F.elements.valor.addEventListener('change', () => desenhaParcelas(false)); F.elements.vencimento.addEventListener('change', () => desenhaParcelas(false)); }
   /* parcelas da mesma nota (ao editar) */
   if (x && x.grupo) { const irm = S.lancamentos.filter(k => k.grupo === x.grupo).sort((a, b) => (a.vencimento || '') < (b.vencimento || '') ? -1 : 1);
-    if (irm.length > 1) F.querySelector('.mb').insertAdjacentHTML('beforeend', `<h3 style="font-size:16px;margin:14px 0 6px">Parcelas deste documento (${irm.length})</h3><div class="tw"><table class="t"><tbody>${irm.map(k => `<tr style="${k.id === x.id ? 'background:var(--yel-soft)' : ''}"><td>${esc(k.parcela || '')}</td><td class="num">${dataBR(k.vencimento)}</td><td class="r num">${brl(k.valor)}</td><td>${k.status === 'pago' ? `<span class="chip ok">pago ${dataBR(k.pagoEm).slice(0, 5)}</span>` : stLanc(k) === 'vencido' ? '<span class="chip err">vencido</span>' : '<span class="chip aberta">a vencer</span>'}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="r num"><b>${brl(irm.reduce((a, k) => a + (+k.valor || 0), 0))}</b></td><td></td></tr></tbody></table></div>`); }
+    if (irm.length > 1) F.querySelector('.mb').insertAdjacentHTML('beforeend', `<h3 style="font-size:16px;margin:14px 0 6px">Parcelas deste documento (${irm.length})</h3><div class="tw"><table class="t"><tbody>${irm.map(k => `<tr style="${k.id === x.id ? 'background:var(--yel-soft)' : ''}"><td>${esc(k.parcela || '')}</td><td class="num">${dataBR(k.vencimento)}</td><td class="r num">${brl(k.valor)}</td><td>${k.status === 'pago' ? `<span class="chip ok">pago ${dataBR(k.pagoEm).slice(0, 5)}</span>` : stLanc(k) === 'vencido' ? '<span class="chip err">vencido</span>' : '<span class="chip aberta">a vencer</span>'}</td><td class="r">${k.status === 'pago' ? `<button type="button" class="btn sm" data-esl="${k.id}">Estornar</button>` : `<button type="button" class="btn sm dark" data-bxl="${k.id}">${x.tipo === 'P' ? 'Pagar' : 'Receber'}</button>`}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="r num"><b>${brl(irm.reduce((a, k) => a + (+k.valor || 0), 0))}</b></td><td></td><td></td></tr></tbody></table></div>`); }
+  /* baixar / estornar direto da edição (este lançamento ou qualquer parcela do documento) */
+  if (x && x.origem !== 'venda') { const voltar = () => modalLanc(null, x.id); const temParc = F.querySelector('[data-bxl],[data-esl]');
+    if (!temParc) $('#fLanc .mf').insertAdjacentHTML('afterbegin', x.status === 'pago' ? `<button type="button" class="btn" data-esl="${x.id}">Estornar ${x.tipo === 'P' ? 'pagamento' : 'recebimento'}</button>` : `<button type="button" class="btn dark" data-bxl="${x.id}">${x.tipo === 'P' ? 'Pagar' : 'Receber'} esta conta</button>`);
+    F.querySelectorAll('[data-bxl]').forEach(b => b.onclick = () => modalBaixa(b.dataset.bxl, voltar));
+    F.querySelectorAll('[data-esl]').forEach(b => b.onclick = async () => { if (await estornar(b.dataset.esl)) voltar(); }); }
   if ($('#lVerAnexo')) $('#lVerAnexo').onclick = async () => { const a = await ST.getDoc('anexos', x.anexoId); if (!a) return toast('Documento não encontrado', 1); const w = window.open(); if (w) w.document.write(a.mime === 'application/pdf' ? `<iframe src="${a.dados}" style="border:0;width:100%;height:100vh"></iframe>` : `<img src="${a.dados}" style="max-width:100%">`); };
   st.itens = [];
   const desenhaItens = () => { const box = $('#lItens'); if (!box) return; box.innerHTML = st.itens.length ? `<div class="tw"><table class="t"><thead><tr><th>Item</th><th class="r">Qtde</th><th>Unid.</th><th class="r">Valor total (R$)</th><th></th></tr></thead><tbody>${st.itens.map((it, k) => { const ex = S.insumos.find(i => semAcento(i.nome) === semAcento(it.nome)) || S.produtos.find(p => p.tipo === 'Revenda' && semAcento(p.nome) === semAcento(it.nome));
@@ -1682,23 +1687,24 @@ Use ponto como separador decimal no valor. Não invente dados: deixe vazio o que
   return chamarGemini(prompt, file);
 }
 
-function modalBaixa(id){
+function modalBaixa(id, depois){
   const x = S.lancamentos.find(k => k.id === id); if (!x) return; const P = x.tipo === 'P'; const venda = x.origem === 'venda' || (x.tipo === 'R' && +x.taxa > 0);
   const sug = venda ? r2((+x.valor || 0) - (+x.taxa || 0)) : (+x.valor || 0);
   abrirModal(`<div class="mh"><h3>${P ? 'Pagar' : 'Receber'}: ${esc(x.desc)}</h3><button class="btn sm ghost" data-a="fecharModal">✕</button></div><form id="fBx" data-rid="${x.id}"><div class="mb">
     <p class="muted small" style="margin-top:0">Valor do lançamento: <b>${brl(x.valor)}</b> · vencimento ${dataBR(x.vencimento)}${venda ? ` · taxa estimada ${brl(x.taxa)} (${esc(x.forma)})` : ''}</p>
     <div class="grid2"><label class="f">Data do ${P ? 'pagamento' : 'recebimento'}<input name="data" type="date" value="${hoje() < x.vencimento && venda ? x.vencimento : hoje()}"></label><label class="f">Conta bancária<select name="banco">${optsBancos(x.contaBanco || 'banco')}</select></label></div>
     <label class="f">${venda ? 'Valor líquido que caiu no banco (R$)' : P ? 'Valor pago (R$)' : 'Valor recebido (R$)'}<input name="valor" inputmode="decimal" autocomplete="off" value="${n2(sug)}"><span class="small muted" style="font-weight:400">${venda ? 'Se for diferente do estimado, a taxa real vai para a DRE.' : 'Juros ou desconto: a diferença para o valor do lançamento vai para a DRE (juros/multas ou desconto obtido).'}</span></label></div>
-    <div class="mf"><button type="button" class="btn" data-a="fecharModal">Voltar</button><button class="btn dark">Confirmar ${P ? 'pagamento' : 'recebimento'}</button></div></form>`);
+    <div class="mf"><button type="button" class="btn" ${depois ? 'id="bxVoltar"' : 'data-a="fecharModal"'}>Voltar</button><button class="btn dark">Confirmar ${P ? 'pagamento' : 'recebimento'}</button></div></form>`);
+  if (depois) $('#bxVoltar').onclick = () => depois();
   $('#fBx').onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); const v = r2(num(f.valor)); if (v <= 0) return toast('Informe o valor', 1);
     const d = {status:'pago', pagoEm:f.data, valorPago:v, contaBanco:f.banco, baixadoPor:U.nome, baixadoEm:agora()};
     if (venda) d.taxaReal = r2((+x.valor || 0) - v); else if (Math.abs(v - x.valor) > 0.004) d.diferenca = r2(v - x.valor);
-    fecharModal(); await gravar([{op:'update', col:'lancamentos', id, data:d}], P ? 'Pagamento registrado' : 'Recebimento registrado'); };
+    fecharModal(); const ok = await gravar([{op:'update', col:'lancamentos', id, data:d}], P ? 'Pagamento registrado' : 'Recebimento registrado'); if (depois && ok !== false) depois(); };
 }
 async function estornar(id){ const x = S.lancamentos.find(k => k.id === id); if (!x) return;
   if (x.origem === 'venda' && !(x.vencimento > x.competencia)) return toast('Vendas em dinheiro/PIX já entram recebidas e não podem ser estornadas aqui.', 1);
-  if (!confirm('Estornar a baixa? O lançamento volta para "em aberto".')) return;
-  await gravar([{op:'update', col:'lancamentos', id, data:{status:'aberto', pagoEm:null, valorPago:null, taxaReal:null, diferenca:null, contaBanco:x.contaBanco}}], 'Baixa estornada'); }
+  if (!confirm('Estornar a baixa? O lançamento volta para "em aberto".')) return false;
+  await gravar([{op:'update', col:'lancamentos', id, data:{status:'aberto', pagoEm:null, valorPago:null, taxaReal:null, diferenca:null, contaBanco:x.contaBanco}}], 'Baixa estornada'); return true; }
 
 /* ---------- períodos (igual ao Truckcar): mês, trimestre, semestre, ano, de/até ---------- */
 const MESES_L = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
