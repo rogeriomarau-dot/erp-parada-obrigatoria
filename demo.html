@@ -326,7 +326,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.27.0";
+const VERSAO = "3.28.0";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1416,11 +1416,14 @@ function comContasDif(G, usadas){
 let _plOrd = null, _plRef = null, _plLanc = null;
 const PLANO = () => { const base = (S.plano && Array.isArray(S.plano.grupos)) ? S.plano.grupos : 'padrao';
   if (_plRef !== base || _plLanc !== S.lancamentos || !_plOrd) { _plRef = base; _plLanc = S.lancamentos;
-    _plOrd = comContasDif((base === 'padrao' ? planoPadrao() : base).map(g => Object.assign({}, g, {contas:[...(g.contas || [])]})), new Set(S.lancamentos.map(difLanc)));
+    _plOrd = comContasDif((base === 'padrao' ? planoPadrao() : base).map(g => Object.assign({}, g, {contas:(g.contas || []).map(c => g.secao === 'nao_op' && c.ent == null && /^aportes?\b/.test(semAcento(c.nome)) ? Object.assign({}, c, {ent:true}) : c)})), new Set(S.lancamentos.map(difLanc)));
     _plOrd.forEach(g => g.contas.sort(ordAlfa)); } return _plOrd; };
 let _pidx = null, _pidxRef = null;
 function PIDX(){ const g = PLANO(); if (_pidxRef === g && _pidx) return _pidx; const m = {}; g.forEach(gr => gr.contas.forEach(c => m[c.id] = {c, g:gr, secao:gr.secao})); _pidx = m; _pidxRef = g; return m; }
 const nomeConta = id => (PIDX()[id] || {}).c?.nome || '(conta removida)';
+/* bloco não operacional: contas marcadas com `ent` (aporte de sócios) são dinheiro que entra e somam no resultado; as demais diminuem */
+const contaEntrada = id => { const x = PIDX()[id]; return !!x && x.secao === 'nao_op' && x.c.ent === true; };
+const natConta = id => contaEntrada(id) ? 'R' : (SECOES[(PIDX()[id] || {}).secao] || {}).nat;
 const contaDif = k => { for (const g of PLANO()) for (const c of g.contas) if (c.dif === k) return c.id; return k; };
 const secaoConta = id => (PIDX()[id] || {}).secao;
 const formaKey = f => semAcento(f).replace(/[^a-z0-9]/g, '');
@@ -1586,7 +1589,7 @@ const OPC_ST = P => [['abertos', P ? 'Em aberto (até o fim do período)' : 'A r
 function telaLanc(tipo){
   const P = tipo === 'P'; const p = V.p; const F = LFILT[tipo];
   const doTipo = S.lancamentos.filter(x => x.tipo === tipo); const optF = [...new Set([...(P ? FORMAS_PAG : FORMAS), ...doTipo.map(x => x.forma || '(sem forma)')])].sort((a, c) => a.localeCompare(c, 'pt-BR')).map(v => [v, v]);
-  const optC = [...(P ? [] : [['_venda', 'Vendas (fechamento do caixa)']]), ...PLANO().filter(g => SECOES[g.secao] && SECOES[g.secao].nat === (P ? 'P' : 'R')).flatMap(g => g.contas.map(c => [c.id, c.nome + ' · ' + g.nome]))].filter((o, i, a) => a.findIndex(k => k[0] === o[0]) === i).sort((a, c) => a[1].localeCompare(c[1], 'pt-BR'));
+  const optC = [...(P ? [] : [['_venda', 'Vendas (fechamento do caixa)']]), ...PLANO().flatMap(g => g.contas.filter(c => natConta(c.id) === (P ? 'P' : 'R') || S.lancamentos.some(l => l.tipo === tipo && l.conta === c.id)).map(c => [c.id, c.nome + ' · ' + g.nome]))].filter((o, i, a) => a.findIndex(k => k[0] === o[0]) === i).sort((a, c) => a[1].localeCompare(c[1], 'pt-BR'));
   if (!F.sit) { F.sit = 'abertos'; F.base = F.base || 'venc'; F.pessoas = F.pessoas || []; }
   const l = filtroLanc(tipo); const COND = l.__cond; const base = filtroLanc(tipo, true);
   const optP = [...new Set([...S.lancamentos.filter(x => x.tipo === tipo).map(x => x.pessoa || '(sem nome)'), ...(P ? S.fornecedores.map(f => f.nome) : [])])].filter(Boolean).sort((a, c) => a.localeCompare(c, 'pt-BR', {sensitivity:'base'})).map(v => [v, v]);
@@ -1625,8 +1628,7 @@ function telaLanc(tipo){
 R.pagar = () => telaLanc('P');
 R.receber = () => telaLanc('R');
 function optsContas(tipo, sel){
-  const secs = ORDEM_SEC.filter(s => tipo === 'R' ? SECOES[s].nat === 'R' : SECOES[s].nat === 'P');
-  return secs.map(s => PLANO().filter(g => g.secao === s).map(g => `<optgroup label="${esc(SECOES[s].nome + ' › ' + g.nome)}">${g.contas.filter(c => c.ativo !== false || c.id === sel).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.id === 'd_taxas' ? c.nome.replace(/\s*\(automático\)/, '') : c.nome)}</option>`).join('')}</optgroup>`).join('')).join('');
+  return ORDEM_SEC.map(s => PLANO().filter(g => g.secao === s).map(g => ({g, cs:g.contas.filter(c => c.id === sel || (c.ativo !== false && natConta(c.id) === tipo))})).filter(x => x.cs.length).map(({g, cs}) => `<optgroup label="${esc(SECOES[s].nome + ' › ' + g.nome)}">${cs.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.id === 'd_taxas' ? c.nome.replace(/\s*\(automático\)/, '') : c.nome)}</option>`).join('')}</optgroup>`).join('')).join('');
 }
 const optsBancos = sel => FIN().bancos.map(b => `<option value="${b.id}" ${b.id === sel ? 'selected' : ''}>${esc(b.nome)}</option>`).join('');
 /* atalhos de despesas fixas: [rótulo, nome da conta no plano, descrição] */
@@ -1812,7 +1814,7 @@ async function chamarGemini(prompt, file){
   try { return JSON.parse(txt); } catch (e) { throw new Error('Não consegui entender o documento. Tente uma foto mais nítida.'); }
 }
 async function lerDocumentoIA(file){
-  const contas = PLANO().filter(g => SECOES[g.secao].nat === 'P').flatMap(g => g.contas.filter(c => c.ativo !== false && c.id !== 'd_taxas').map(c => c.nome));
+  const contas = PLANO().flatMap(g => g.contas.filter(c => natConta(c.id) === 'P' && c.ativo !== false && c.id !== 'd_taxas').map(c => c.nome));
   const prompt = `Você é assistente financeiro de um restaurante no Brasil. Leia o documento (conta de consumo, boleto, nota fiscal, recibo ou fatura) e responda SOMENTE com um JSON neste formato:
 {"fornecedor": "nome da empresa que cobra (ex.: RGE, Corsan, Vivo, nome do contador)", "cnpj": "CNPJ do fornecedor ou vazio", "descricao": "descrição curta, ex.: Energia elétrica 10/2026", "valor": número total a pagar em reais (ex.: 1234.56), "vencimento": "AAAA-MM-DD ou vazio", "emissao": "AAAA-MM-DD ou vazio", "referencia": "AAAA-MM do mês de consumo/competência ou vazio", "documento": "número da nota/fatura ou vazio", "linha_digitavel": "somente os números do código de barras/linha digitável, se aparecer", "parcelas": [{"vencimento":"AAAA-MM-DD","valor":número}] (as duplicatas/fatura da nota, se houver mais de uma), "conta": "escolha EXATAMENTE um nome desta lista de contas: ${contas.join(' | ')}"}
 Use ponto como separador decimal no valor. Não invente dados: deixe vazio o que não estiver legível.`;
@@ -1911,28 +1913,30 @@ R.dre = () => {
   const EST = FIN().cmvModo === 'estoque'; const CMV3 = ['cmv_ins', 'cmv_beb', 'cmv_emb'];
   const cmvT = t => !PIDX()[CONTA_T[t]] ? Z() : EST ? CM[t].map(x => x.cmv) : somaC([CONTA_T[t]]);
   const rec = somaC(secIds('receita')), ded = somaC(secIds('deducoes')), cmv = TIPOS_CMV.reduce((acc, t) => op(acc, cmvT(t), 1), Z()), per = somaC(secIds('perdas')), dop = somaC(secIds('desp_op')), cmvX = somaC(S_.cmv.filter(id => !['cmv_ins', 'cmv_beb', 'cmv_emb'].includes(id)));
-  const frec = somaC(secIds('fin_rec')), fdes = somaC(secIds('fin_desp')), ir = somaC(secIds('ir')), nop = somaC(secIds('nao_op')), dis = somaC(secIds('distrib'));
+  const frec = somaC(secIds('fin_rec')), fdes = somaC(secIds('fin_desp')), ir = somaC(secIds('ir')), sNop = id => (m[id] || Z()).map(v => contaEntrada(id) ? v : -v), nop = secIds('nao_op').reduce((a, id) => op(a, sNop(id), 1), Z()), dis = somaC(secIds('distrib'));
   const cmvIdsX = EST ? S_.cmv.filter(id => !CMV3.includes(id)) : S_.cmv;
   const ID_LB = [...secIds('receita'), ...secIds('deducoes'), ...cmvIdsX, ...secIds('perdas')], ID_RO = [...ID_LB, ...secIds('desp_op')], ID_LAIR = [...ID_RO, ...secIds('fin_rec'), ...secIds('fin_desp')];
-  const cmvT2 = op(cmv, cmvX, 1); const rl = op(rec, ded), lb = op(op(rl, cmvT2), per), ro = op(lb, dop), lair = op(op(ro, frec, 1), fdes), ll = op(lair, ir), rf = op(op(ll, nop), dis);
+  const cmvT2 = op(cmv, cmvX, 1); const rl = op(rec, ded), lb = op(op(rl, cmvT2), per), ro = op(lb, dop), lair = op(op(ro, frec, 1), fdes), ll = op(lair, ir), rf = op(op(ll, nop, 1), dis);
   const soma = a => MS.reduce((s, i) => s + a[i], 0); const totRec = soma(rec);
   const mesesCom = MS.filter(i => [rec, cmvT2, dop, ded].some(a => a[i])); const nMed = Math.max(1, mesesCom.length);
   const temDados = [rec, dop, cmvT2, ded].some(a => a.some(v => v));
   const ab = F.abertos; DRE_ROWS = [];
   const cel = (v, ri, mi) => v ? `<td class="r num dr${v < 0 ? ' neg' : ''}" data-a="dreDrill" data-id="${ri}:${mi}" title="Ver lançamentos">${n2(v)}</td>` : `<td class="r num"><span class="muted">–</span></td>`;
   const linha = (label, arr, cls, key, ids, ex) => { const ri = DRE_ROWS.push(Object.assign({label, ids: ids || []}, ex || {})) - 1; const tot = soma(arr); if (ex && !ids) ids = [];
-    if (cls === 'sec' && key && SECOES[key]) cls += SECOES[key].nat === 'R' ? ' ent' : ' sai'; if (cls === 'res' && key === 'receita') cls += ' ent';
+    if (cls === 'sec' && key && SECOES[key]) cls += SECOES[key].nat === 'R' || (key === 'nao_op' && soma(arr) >= 0) ? ' ent' : ' sai'; if (cls === 'res' && key === 'receita') cls += ' ent';
     return `<tr class="${cls}">${key ? `<td data-a="dreTog" data-id="${key}" style="cursor:pointer">${ab[key] ? '▾ ' : '▸ '}${label}</td>` : `<td>${label}</td>`}
       ${MS.map((i, k) => (ids ? cel(arr[i], ri, i) : `<td class="r num">${arr[i] ? n2(arr[i]) : '<span class="muted">–</span>'}</td>`) + (F.av ? celX(rec[i] && arr[i] ? n2(arr[i] / rec[i] * 100) + '%' : '', ids && arr[i], ri, i, 'small') : '') + (F.ah ? celX(k > 0 && arr[i - 1] && arr[i] ? n2((arr[i] / arr[i - 1] - 1) * 100) + '%' : '', ids && arr[i], ri, i, 'small') : '')).join('')}
       ${varios ? (ids ? cel(tot, ri, 'T') : `<td class="r num"><b>${tot ? n2(tot) : '–'}</b></td>`) + celX(totRec && tot ? n2(tot / totRec * 100) + '%' : '', ids && tot, ri, 'T') + celX(tot ? n2(tot / nMed) : '', ids && tot, ri, 'T') : (F.av ? '' : celX(totRec && tot ? n2(tot / totRec * 100) + '%' : '', ids && tot, ri, 'T'))}</tr>`; };
   const celX = (txt, ok, ri, mi, cl) => ok ? `<td class="r num muted dr ${cl || ''}" data-a="dreDrill" data-id="${ri}:${mi}" title="Ver lançamentos">${txt}</td>` : `<td class="r num muted ${cl || ''}">${txt}</td>`;
   const det = sec => { if (!ab[sec]) return ''; let h = '';
-    PLANO().filter(g => g.secao === sec).forEach(g => { const ids = g.contas.map(c => c.id); const t = somaC(ids); const temG = MS.some(i => t[i]); if (F.soValor && !temG) return;
-      h += linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), t, 'grp ' + (SECOES[sec] && SECOES[sec].nat === 'R' ? 'ent' : 'sai'), '', ids);
-      g.contas.forEach(c => { const a = m[c.id] || Z(); const tem = MS.some(i => a[i]); if (!tem && (F.soValor || c.ativo === false)) return; h += linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + esc(c.nome) , a, 'cta', '', [c.id]); }); });
+    PLANO().filter(g => g.secao === sec).forEach(g => { const ids = g.contas.map(c => c.id); const nop1 = sec === 'nao_op', t = nop1 ? ids.reduce((a, id) => op(a, sNop(id), 1), Z()) : somaC(ids); const temG = MS.some(i => ids.some(id => (m[id] || [])[i])); if (F.soValor && !temG) return;
+      h += linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), t, 'grp ' + (SECOES[sec] && SECOES[sec].nat === 'R' || (nop1 && soma(t) >= 0) ? 'ent' : 'sai'), '', ids);
+      g.contas.forEach(c => { const a = nop1 ? sNop(c.id) : m[c.id] || Z(); const tem = MS.some(i => a[i]); if (!tem && (F.soValor || c.ativo === false)) return; h += linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + esc(c.nome) , a, 'cta', '', [c.id]); }); });
     return h; };
   /* valores em contas que não existem no plano: ficam fora da DRE, com aviso para corrigir */
   const fora = Object.keys(m).filter(id => !PIDX()[id] && MS.some(i => m[id][i])); const foraRi = fora.length ? DRE_ROWS.push({label:'Fora do plano de contas', ids:fora}) - 1 : -1;
+  const apP = S.lancamentos.filter(l => l.tipo === 'P' && contaEntrada(l.conta) && (d => d && +d.slice(0, 4) === ano && MS.includes(+d.slice(5, 7) - 1))(caixa ? (l.status === 'pago' ? l.pagoEm : '') : l.competencia));
+  const avisoAp = apP.length ? `<div class="card pad no-print" id="avisoAporte" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A"><b>${brl(apP.reduce((t, l) => t + (+l.valor || 0), 0))} de aporte lançado em Contas a pagar.</b> Na DRE já soma, mas no Fluxo de caixa ainda aparece como saída. Exclua esse lançamento e refaça em Contas a receber.</div>` : '';
   const avisoFora = fora.length ? `<div class="card pad no-print" id="avisoForaPlano" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A"><b>Há ${brl(soma(somaC(fora)))} fora da DRE.</b> São lançamentos em contas que não existem mais no plano de contas. Escolha uma conta do plano para cada um. <button class="btn sm yel" data-a="dreDrill" data-id="${foraRi}:T" style="margin-left:8px">Ver lançamentos</button></div>` : '';
   const head = MS.map(i => `<th class="r">${MESES[i]}</th>${F.av ? '<th class="r">AV%</th>' : ''}${F.ah ? '<th class="r">AH%</th>' : ''}`).join('') + (varios ? '<th class="r">Total</th><th class="r">AV%</th><th class="r">Média/mês</th>' : (F.av ? '' : '<th class="r">% receita</th>'));
   const anos = []; const ys = new Set(S.lancamentos.map(l => +(l.competencia || l.pagoEm || '').slice(0, 4)).filter(Boolean)); anosMais(ys); ys.add(ano); [...ys].sort().forEach(y => anos.push(y));
@@ -1944,7 +1948,7 @@ R.dre = () => {
       <label class="row small" style="gap:6px"><input type="checkbox" id="dAH" ${F.ah ? 'checked' : ''} style="accent-color:var(--red)"> AH% (mês a mês)</label>
       <label class="row small" style="gap:6px"><input type="checkbox" id="dSoValor" ${F.soValor ? 'checked' : ''} style="accent-color:var(--red)"> Ocultar contas sem valor</label><span class="sp"></span><button class="btn sm" data-a="imprimir">Imprimir</button></div></div>
   ${precisaOrgReceitas() ? `<div class="card pad no-print" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A"><b>As receitas ainda estão no modelo antigo</b> (por categoria e por mesa/tele/retirada). Clique para agrupar em <b>Vendas de alimentos</b> e <b>Vendas de bebidas</b>; as vendas já lançadas são convertidas. <button class="btn sm yel" data-a="orgRec" style="margin-left:8px">Organizar receitas agora</button></div>` : ''}
-  ${avisoFora}${avisoFonteReceita(ano, m0, m1)}
+  ${avisoFora}${avisoAp}${avisoFonteReceita(ano, m0, m1)}
   ${temDados ? '' : `<div class="card pad" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A">${caixa ? `<b>Ainda não há pagamentos ou recebimentos baixados em ${ano}.</b> No regime de caixa a DRE usa só o que foi pago/recebido, pela data da baixa.` : `<b>Ainda não há lançamentos com competência em ${ano}.</b> A DRE se monta sozinha com as vendas fechadas e as contas a pagar e a receber.`}</div>`}
   <div class="card tw" style="max-height:72vh;overflow:auto"><table class="t dre"><thead><tr><th>DRE ${caixa ? '(caixa)' : '(competência)'} · ${esc(rotuloPer(F.per, ano))}</th>${head}</tr></thead><tbody>
     ${linha('RECEITA BRUTA (receitas operacionais)', rec, 'res', 'receita', secIds('receita'))}${det('receita')}
@@ -1990,7 +1994,7 @@ async function excluirVendaLote(id){
 function dreDrill(ref){
   const [ri, mi] = ref.split(':'); const row = DRE_ROWS[+ri]; if (!row || !DRE_DET) return; const [m0, m1] = faixa(DREF.per);
   const meses = mi === 'T' ? Array.from({length:m1 - m0 + 1}, (_, k) => m0 + k) : [+mi]; const its = [];
-  const secDe = id => (PIDX()[id] || {}).secao; const sinal = id => row.res ? (['receita', 'fin_rec'].includes(secDe(id)) ? 1 : -1) : 1;
+  const secDe = id => (PIDX()[id] || {}).secao; const sinal = id => secDe(id) === 'nao_op' ? (contaEntrada(id) ? 1 : -1) : row.res ? (['receita', 'fin_rec'].includes(secDe(id)) ? 1 : -1) : 1;
   row.ids.forEach(id => meses.forEach(i => ((DRE_DET[id] || {})[i] || []).forEach(x => its.push({...x, v:x.v * sinal(id), conta:id}))));
   if (row.cmv) meses.forEach(i => (row.tipos || TIPOS_CMV).filter(t => PIDX()[CONTA_T[t]]).forEach(t => { const x = cmvMes(DREF.ano, i, t); if (!x.cmv) return;
     its.push({v:row.res ? -x.cmv : x.cmv, conta:({insumos:'cmv_ins', bebidas:'cmv_beb', embalagens:'cmv_emb'})[t], cmvRef:t + ':' + i, l:{competencia:`${DREF.ano}-${pad(i + 1)}-01`, pagoEm:`${DREF.ano}-${pad(i + 1)}-01`, desc:`CMV ${NOME_TIPO[t]} · ${MESES_L[i]}`, pessoa:x.temContagem ? 'estoque inicial + compras − estoque final' : 'compras pagas no mês (sem contagem de estoque)', status:'cmv'}}); }));
@@ -2104,7 +2108,7 @@ R.plano = () => {
       return `<tr class="cat" draggable="true" data-gdrag="${g.id}" style="cursor:grab"><td colspan="2"><span class="no-print" title="Arraste para mudar a ordem ou o bloco" style="cursor:grab;color:var(--muted);margin-right:6px;font-size:16px">⠿</span>${esc(g.nome)}${SEC_CLASSIF.includes(s) && g.contas.length ? ` <span class="small muted" style="font-family:var(--f-b);font-weight:500">· ${nF} fixa${nF === 1 ? '' : 's'}${nFV ? ` · ${nFV} fixa${nFV === 1 ? '' : 's'}-variáve${nFV === 1 ? 'l' : 'is'}` : ''} · ${nV} variáve${nV === 1 ? 'l' : 'is'}</span>` : ''}</td><td class="r" colspan="2" style="white-space:normal"><button class="btn sm ghost" data-a="gSobe" data-id="${g.id}" title="Subir o grupo" ${gi <= 0 ? 'disabled' : ''}>▲</button><button class="btn sm ghost" data-a="gDesce" data-id="${g.id}" title="Descer o grupo" ${gi >= gs.length - 1 ? 'disabled' : ''}>▼</button>
         <button class="btn sm no-print" data-a="gMover" data-id="${g.id}" title="Escolher para onde levar o grupo">Mover…</button>
         <button class="btn sm" data-a="novaConta" data-id="${g.id}">+ Conta</button> <button class="btn sm" data-a="renGrupo" data-id="${g.id}">Editar</button>${grupoPreso(g) || g.contas.some(c => usoConta(c.id)) ? '' : ` <button class="btn sm danger" data-a="delGrupo" data-id="${g.id}">Excluir${g.contas.length ? ' grupo' : ''}</button>`}</td></tr>
-      ${g.contas.filter(c => !bqPl || semAcento(g.nome).includes(bqPl) || semAcento(c.nome).includes(bqPl)).map(c => `<tr style="${c.ativo === false ? 'opacity:.45' : ''}"><td style="padding-left:24px">${esc(c.nome)}${c.ativo === false ? ' <span class="chip neu">inativa</span>' : ''}${AUTO.includes(c.id) ? ' <span class="chip info">automática</span>' : ''} ${tagCl(c)}</td><td style="width:205px">${selCl(c, s)}</td><td style="width:175px">${G2.filter(x => x.secao === s).length > 1 ? `<select class="inp" data-mov="${c.id}" style="min-height:30px;padding:3px 8px;font-size:13px;width:170px" title="Mover para o grupo">${G2.filter(x => x.secao === s).map(x => `<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${x.id === g.id ? 'Grupo: ' : 'Mover para: '}${esc(x.nome)}</option>`).join('')}</select>` : ''}</td>
+      ${g.contas.filter(c => !bqPl || semAcento(g.nome).includes(bqPl) || semAcento(c.nome).includes(bqPl)).map(c => `<tr style="${c.ativo === false ? 'opacity:.45' : ''}"><td style="padding-left:24px">${esc(c.nome)}${c.ativo === false ? ' <span class="chip neu">inativa</span>' : ''}${AUTO.includes(c.id) ? ' <span class="chip info">automática</span>' : ''}${contaEntrada(c.id) ? ' <span class="chip ok">entrada: soma no resultado</span>' : ''} ${tagCl(c)}</td><td style="width:205px">${selCl(c, s)}</td><td style="width:175px">${G2.filter(x => x.secao === s).length > 1 ? `<select class="inp" data-mov="${c.id}" style="min-height:30px;padding:3px 8px;font-size:13px;width:170px" title="Mover para o grupo">${G2.filter(x => x.secao === s).map(x => `<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${x.id === g.id ? 'Grupo: ' : 'Mover para: '}${esc(x.nome)}</option>`).join('')}</select>` : ''}</td>
         <td class="r pl-acts" style="white-space:nowrap;width:1%"><button class="btn sm ghost" data-a="renConta" data-id="${c.id}">Editar</button>${c.ativo !== false && (AUTO.includes(c.id) || ['cmv_ins', 'cmv_beb', 'cmv_emb'].includes(c.id)) ? '' : ` <button class="btn sm ghost" data-a="togConta" data-id="${c.id}">${c.ativo === false ? 'Ativar' : 'Desativar'}</button>${usoConta(c.id) ? ` <button class="btn sm ghost" disabled title="Esta conta tem ${usoConta(c.id)} lançamento(s) e não pode ser excluída. Use Desativar para ela sumir dos lançamentos novos." style="opacity:.45;cursor:help">Excluir</button>` : ` <button class="btn sm ghost danger" data-a="delConta" data-id="${c.id}">Excluir</button>`}`}</td></tr>`).join('')}`; }).join('')}</tbody></table></div>`).join('')}`;
 };
 /* blocos opcionais (financeiras, IR, não operacionais, distribuição): sem grupos, não aparecem na DRE */
