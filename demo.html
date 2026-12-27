@@ -315,7 +315,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.24.0";
+const VERSAO = "3.25.0";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1819,18 +1819,41 @@ function periodoUI(P){
 }
 
 /* ============================== DRE ============================== */
+/* ---------- trava contra receita em dobro ----------
+   Mês com vendas importadas do Saipos: só o Saipos vale na DRE (padrão); as vendas fechadas no ERP naquele mês ficam de fora (receita e taxas).
+   O administrador pode trocar mês a mês em config/vendasExt.meses[mes].fonte: 'saipos' | 'erp' | 'somar'. Mês sem importação: valem as vendas do ERP. */
+const FONTES_REC = {saipos:'Só Saipos', erp:'Só ERP', somar:'Somar os dois'};
+function fonteReceita(mes){ const x = (VEXT().meses || {})[mes]; return !x ? 'erp' : FONTES_REC[x.fonte] ? x.fonte : 'saipos'; }
+/* receita do mês fora do Saipos: vendas fechadas no ERP e receitas de venda lançadas à mão */
+function receitaForaSaipos(mes){ let erp = 0, manual = 0;
+  S.lancamentos.forEach(l => { if (l.tipo !== 'R' || (l.competencia || '').slice(0, 7) !== mes) return;
+    if (l.origem === 'venda') erp += Object.values(l.rateio || {}).reduce((s, v) => s + (+v || 0), 0);
+    else if ((PIDX()[l.conta] || {}).secao === 'receita' && !['r_servico', 'r_entrega'].includes(l.conta)) manual += +l.valor || 0; });
+  return {erp:r2(erp), manual:r2(manual)}; }
+const totalVendaExt = x => r2([...(x.itens || []), ...(x.adic || [])].reduce((s, i) => s + (+i.v || 0), 0));
+function avisoFonteReceita(ano, m0, m1){
+  const ms = VEXT().meses || {}; const linhas = Object.keys(ms).sort().filter(m => m.slice(0, 4) === String(ano) && +m.slice(5, 7) - 1 >= m0 && +m.slice(5, 7) - 1 <= m1).map(m => ({m, f:fonteReceita(m), sx:totalVendaExt(ms[m]), ...receitaForaSaipos(m)})).filter(x => x.erp || x.manual || x.f !== 'saipos');
+  if (!linhas.length) return '';
+  const efeito = x => x.f === 'saipos' ? (x.erp ? `As vendas do ERP (<b>${brl(x.erp)}</b>) e as taxas de cartão delas não entram na DRE.` : '') : x.f === 'erp' ? `As vendas do Saipos (<b>${brl(x.sx)}</b>) não entram na DRE.` : `<b style="color:var(--red-dk)">Os dois valores estão somados. Use só se forem vendas diferentes.</b>`;
+  return `<div class="card pad no-print" id="avisoFonte" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A"><b>Trava contra receita em dobro</b>
+    ${linhas.map(x => `<div style="margin-top:8px"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><span><b>${nomeMes(x.m)}</b> · Saipos ${brl(x.sx)} · ERP ${brl(x.erp)}</span>${Object.entries(FONTES_REC).map(([k, r]) => `<button class="btn sm ${x.f === k ? 'dark' : ''}" data-a="recFonte" data-id="${x.m}:${k}">${r}</button>`).join('')}</div>
+      <div class="small">${efeito(x)}${x.manual ? ` Há ainda <b>${brl(x.manual)}</b> em receita de vendas lançada à mão neste mês, que continua somando. Confira se não é a mesma venda.` : ''}</div></div>`).join('')}</div>`; }
+async function trocarFonteReceita(ref){ const [m, f] = ref.split(':'); const atual = VEXT(); if (!FONTES_REC[f] || !(atual.meses || {})[m]) return;
+  const meses = Object.assign({}, atual.meses, {[m]:Object.assign({}, atual.meses[m], {fonte:f})});
+  await gravar([{op:'set', col:'config', id:'vendasExt', data:{meses, mapa:atual.mapa || {}, atualizadoEm:agora()}}], `Receita de ${nomeMes(m)}: ${FONTES_REC[f].toLowerCase()}`); }
 /* valores por conta e mês; regime de competência (data de competência) ou de caixa (só baixados, pela data da baixa) */
 let DRE_DET = null;
 function valoresDRE(ano, reg = 'comp'){
   const m = {}, det = {}; const caixa = reg === 'caixa';
   const add = (conta, mi, v, l) => { if (!v) return; (m[conta] = m[conta] || Array(12).fill(0))[mi] += v; ((det[conta] = det[conta] || {})[mi] = det[conta][mi] || []).push({l, v}); };
   S.lancamentos.forEach(l => { const data = caixa ? (l.status === 'pago' ? l.pagoEm : null) : l.competencia; if (!data || data.slice(0, 4) !== String(ano)) return; const mi = +data.slice(5, 7) - 1;
+    if (l.origem === 'venda' && fonteReceita((l.competencia || data).slice(0, 7)) === 'saipos') return; /* trava: o mês já tem a receita do Saipos */
     if (l.origem === 'venda') { Object.entries(l.rateio || {}).forEach(([c, v]) => add(c, mi, +v || 0, l)); add('d_taxas', mi, taxaLanc(l), l); return; }
     add(l.conta, mi, +l.valor || 0, l); if (l.tipo === 'R' && taxaLanc(l)) add('d_taxas', mi, taxaLanc(l), l);
     if (l.status === 'pago' && l.diferenca) { if (l.tipo === 'P') add(l.diferenca > 0 ? '_juros' : '_descObtido', mi, Math.abs(l.diferenca), l); else add(l.diferenca > 0 ? '_jurosRec' : '_descConcedido', mi, Math.abs(l.diferenca), l); }
   });
   /* vendas importadas (Saipos): receita do mês separada em alimentos (pratos) e bebidas (bar), nos dois regimes */
-  Object.entries((S.vendasExt || {}).meses || {}).forEach(([mes, x]) => { if (mes.slice(0, 4) !== String(ano)) return; const mi = +mes.slice(5, 7) - 1;
+  Object.entries((S.vendasExt || {}).meses || {}).forEach(([mes, x]) => { if (mes.slice(0, 4) !== String(ano) || fonteReceita(mes) === 'erp') return; const mi = +mes.slice(5, 7) - 1;
     const dia = x.ate || mes + '-' + String(new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0).getDate()).padStart(2, '0');
     const por = {}; (x.itens || []).forEach(i => { const c = contaVendaExt(i); por[c] = (por[c] || 0) + (+i.v || 0); }); (x.adic || []).forEach(a => { const c = contaVendaExt({nome:a.nome}, 'r_alim'); por[c] = (por[c] || 0) + (+a.v || 0); });
     Object.entries(por).forEach(([c, v]) => add(c, mi, r2(v), {desc:`Vendas ${x.origem || 'importadas'} · ${MESES_L[mi]}/${mes.slice(0, 4)}`, pessoa:`importado de ${x.arquivo || 'planilha'} · ${c === 'r_beb' ? 'bebidas (bar)' : 'alimentos (pratos' + ((x.adic || []).length ? ' + adicionais' : '') + ')'}`, competencia:dia, pagoEm:dia, valor:r2(v), tipo:'R', status:'pago', origem:'importada'})); });
@@ -1885,6 +1908,7 @@ R.dre = () => {
       <label class="row small" style="gap:6px"><input type="checkbox" id="dAH" ${F.ah ? 'checked' : ''} style="accent-color:var(--red)"> AH% (mês a mês)</label>
       <label class="row small" style="gap:6px"><input type="checkbox" id="dSoValor" ${F.soValor ? 'checked' : ''} style="accent-color:var(--red)"> Ocultar contas sem valor</label><span class="sp"></span><button class="btn sm" data-a="imprimir">Imprimir</button></div></div>
   ${precisaOrgReceitas() ? `<div class="card pad no-print" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A"><b>As receitas ainda estão no modelo antigo</b> (por categoria e por mesa/tele/retirada). Clique para agrupar em <b>Vendas de alimentos</b> e <b>Vendas de bebidas</b>; as vendas já lançadas são convertidas. <button class="btn sm yel" data-a="orgRec" style="margin-left:8px">Organizar receitas agora</button></div>` : ''}
+  ${avisoFonteReceita(ano, m0, m1)}
   ${temDados ? '' : `<div class="card pad" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A">${caixa ? `<b>Ainda não há pagamentos ou recebimentos baixados em ${ano}.</b> No regime de caixa a DRE usa só o que foi pago/recebido, pela data da baixa.` : `<b>Ainda não há lançamentos com competência em ${ano}.</b> A DRE se monta sozinha com as vendas fechadas e as contas a pagar e a receber.`}</div>`}
   <div class="card tw" style="max-height:72vh;overflow:auto"><table class="t dre"><thead><tr><th>DRE ${caixa ? '(caixa)' : '(competência)'} · ${esc(rotuloPer(F.per, ano))}</th>${head}</tr></thead><tbody>
     ${linha('RECEITA BRUTA', rec, 'res', 'receita', secIds('receita'))}${det('receita')}
@@ -2934,7 +2958,7 @@ const novoPerRK = () => { const m = new Date().getMonth(); return {ano:new Date(
 const RKF = novoPerRK();
 
 /* ============ VENDAS IMPORTADAS DE OUTRO SISTEMA (Saipos: relatório "Itens vendidos" em Excel) ============
-   Guardadas em config/vendasExt: {meses:{'2026-11':{origem, arquivo, de, ate, itens:[{nome,q,v,pct,pid}], adic:[{grupo,nome,q,v}], total}}, mapa:{nomeNormalizado: produtoId}}
+   Guardadas em config/vendasExt: {meses:{'2026-11':{origem, fonte, arquivo, de, ate, itens:[{nome,q,v,pct,pid}], adic:[{grupo,nome,q,v}], total}}, mapa:{nomeNormalizado: produtoId}}
    Entram no Ranking CMV · Curva ABC e lançam a receita do mês na DRE (alimentos × bebidas). */
 const VEXT = () => S.vendasExt || {meses:{}, mapa:{}};
 const nNome = t => semAcento(String(t || '')).replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2979,10 +3003,14 @@ function modalSaipos(d, mesFixo){
   const totI = r2(d.itens.reduce((s, i) => s + i.v, 0)), totA = r2(d.adic.reduce((s, i) => s + i.v, 0));
   const rcChip = i => contaVendaExt(i) === 'r_beb' ? '<span class="chip info">Bebidas (bar)</span>' : '<span class="chip neu">Alimentos</span>';
   const resumoRc = () => { let al = totA, be = 0; d.itens.forEach(i => { if (contaVendaExt(i) === 'r_beb') be += i.v; else al += i.v; }); return `Receita na DRE de ${nomeMes($('#sxMes') ? $('#sxMes').value : mes)}: <b>Vendas de alimentos ${brl(al)}</b>${totA ? ' (com adicionais)' : ''} · <b>Vendas de bebidas ${brl(be)}</b> · total ${brl(al + be)}`; };
+  const aviso = m => { const cx = t => `<div class="card pad" style="margin-top:10px;background:var(--yel-soft);border-color:#F2D27A">${t}</div>`; const f = (ja[m] || {}).fonte || 'saipos', o = receitaForaSaipos(m);
+    return (ja[m] && m !== mesFixo ? cx(`Já existem vendas importadas para <b>${nomeMes(m)}</b>. Salvar <b>substitui</b> a importação anterior desse mês.`) : '')
+      + (o.erp ? cx(`${nomeMes(m)} também tem <b>${brl(o.erp)}</b> em vendas fechadas no ERP. ${f === 'saipos' ? 'Na DRE vai valer <b>só o Saipos</b>, para a receita não sair em dobro.' : `Na DRE está escolhido <b>${FONTES_REC[f].toLowerCase()}</b> para este mês.`} Para mudar, use o aviso no topo da DRE.`) : '')
+      + (o.manual ? cx(`${nomeMes(m)} já tem <b>${brl(o.manual)}</b> em receita de vendas lançada à mão, que continua somando na DRE. Confira se não é a mesma venda.`) : ''); };
   abrirModal(`<div class="mh"><h3>Importar vendas do Saipos</h3><button class="btn sm ghost" data-a="fecharModal">✕</button></div><div class="mb">
     <div class="row" style="gap:16px;flex-wrap:wrap;align-items:flex-end"><label class="f" style="margin:0">Mês das vendas<input type="month" id="sxMes" value="${mes}" style="width:190px"></label>
       <div class="small muted">${esc(d.arquivo || '')}${d.de ? ` · ${dataBR(d.de)} a ${dataBR(d.ate)}` : ''}<br><b>${d.itens.length}</b> pratos/bebidas · ${d.itens.reduce((s, i) => s + i.q, 0)} unidades · <b>${brl(totI)}</b>${d.adic.length ? ` · adicionais ${brl(totA)}` : ''}</div></div>
-    <div id="sxAviso">${ja[mes] ? `<div class="card pad" style="margin-top:10px;background:var(--yel-soft);border-color:#F2D27A">Já existem vendas importadas para <b>${nomeMes(mes)}</b>. Salvar <b>substitui</b> a importação anterior desse mês.</div>` : ''}</div>
+    <div id="sxAviso">${aviso(mes)}</div>
     <div class="card pad" id="sxRc" style="margin-top:10px;box-shadow:none;background:var(--surface-2)"></div>
     <p class="small muted" style="margin:10px 0 6px">Confira o vínculo de cada item com o produto do cadastro: ele traz o custo da ficha técnica e define se a venda é <b>alimento</b> ou <b>bebida (bar)</b> na DRE (pelo tipo de custo do produto; sem vínculo, pelo nome). Os vínculos ficam salvos para os próximos meses.</p>
     <div class="row" style="gap:6px;margin-bottom:8px" id="sxFil"><button type="button" class="btn sm dark" data-f="">Todos</button><button type="button" class="btn sm" data-f="conferir">Conferir</button><button type="button" class="btn sm" data-f="sem">Sem par</button><span class="small muted" id="sxCont" style="align-self:center"></span></div>
@@ -2992,12 +3020,13 @@ function modalSaipos(d, mesFixo){
   let cont = () => { const n = {ok:0, c:0, s:0}; d.itens.forEach(i => { if (!i.pid) n.s++; else if (i.nivel === 'conferir') n.c++; else n.ok++; }); $('#sxCont').textContent = `${n.ok} ok · ${n.c} conferir · ${n.s} sem par`; };
   document.querySelectorAll('[data-sxp]').forEach(sl => sl.onchange = () => { const i = d.itens[+sl.dataset.sxp]; i.pid = sl.value; i.nivel = sl.value ? 'salvo' : ''; const tr = sl.closest('tr'); tr.dataset.nv = sl.value ? 'salvo' : 'sem'; $(`[data-sxn="${sl.dataset.sxp}"]`).innerHTML = nv(i.pid ? 'salvo' : ''); $(`[data-sxr="${sl.dataset.sxp}"]`).innerHTML = rcChip(i); cont(); });
   document.querySelectorAll('#sxFil [data-f]').forEach(b => b.onclick = () => { document.querySelectorAll('#sxFil [data-f]').forEach(x => x.classList.toggle('dark', x === b)); const f = b.dataset.f; document.querySelectorAll('[data-sx]').forEach(tr => tr.style.display = !f || tr.dataset.nv === f ? '' : 'none'); });
-  const mesInp = $('#sxMes'); mesInp.addEventListener('change', () => { const m = mesInp.value; $('#sxOk').textContent = 'Salvar vendas de ' + nomeMes(m); $('#sxAviso').innerHTML = (VEXT().meses || {})[m] && m !== mesFixo ? `<div class="card pad" style="margin-top:10px;background:var(--yel-soft);border-color:#F2D27A">Já existem vendas importadas para <b>${nomeMes(m)}</b>. Salvar <b>substitui</b> a importação anterior desse mês.</div>` : ''; });
+  const mesInp = $('#sxMes'); mesInp.addEventListener('change', () => { const m = mesInp.value; $('#sxOk').textContent = 'Salvar vendas de ' + nomeMes(m); $('#sxAviso').innerHTML = aviso(m); });
   const cont0 = cont; cont = () => { cont0(); $('#sxRc').innerHTML = resumoRc(); }; cont(); mesInp.addEventListener('change', () => cont());
   $('#sxOk').onclick = async () => { const m = mesInp.value; if (!/^\d{4}-\d{2}$/.test(m)) return toast('Escolha o mês das vendas', 1);
     const atual = VEXT(); const meses = Object.assign({}, atual.meses || {}); const mapa = Object.assign({}, atual.mapa || {});
     d.itens.forEach(i => { const k = nNome(i.nome); if (i.pid) mapa[k] = i.pid; else delete mapa[k]; });
     meses[m] = {origem:'Saipos', arquivo:d.arquivo || '', de:d.de || '', ate:d.ate || '', total:d.total || r2(totI + totA), itens:d.itens.map(i => ({nome:i.nome, q:i.q, v:i.v, pct:i.pct || 0, pid:i.pid || ''})), adic:d.adic.map(a => ({grupo:a.grupo, nome:a.nome, q:a.q, v:a.v})), em:agora(), por:U.nome};
+    if ((atual.meses || {})[m] && atual.meses[m].fonte) meses[m].fonte = atual.meses[m].fonte;
     fecharModal(); await gravar([{op:'set', col:'config', id:'vendasExt', data:{meses, mapa, atualizadoEm:agora()}}], `Vendas de ${nomeMes(m)} importadas · ${d.itens.length} itens · ${brl(totI)}`); RKF.chave = ''; render(); }; }
 async function excluirVendasExt(m){ if (!confirm('Excluir as vendas importadas de ' + nomeMes(m) + '? Os vínculos com os produtos continuam salvos.')) return; const atual = VEXT(); const meses = Object.assign({}, atual.meses || {}); delete meses[m]; await gravar([{op:'set', col:'config', id:'vendasExt', data:{meses, mapa:atual.mapa || {}, atualizadoEm:agora()}}], 'Importação excluída'); }
 /* itens importados dentro do período [ini, fim] */
@@ -3195,6 +3224,7 @@ const ACOES = {
   fxVis: v => { FXF.vis = v; if (v === 'diario' && FXF.per.tipo === 'mes') FXF.mes = FXF.per.mes; render(); }, fxPer: t => { FXF.per.tipo = t; render(); }, fxPrev: v => { FXF.prev = v === '1'; render(); },
   fxTog: k => { if (FXF.abertos[k]) delete FXF.abertos[k]; else FXF.abertos[k] = 1; render(); }, fxTudo: () => { FXF.abertos = Object.keys(FXF.abertos).length ? {} : Object.fromEntries(['R', 'P'].flatMap(t => [...ORDEM_SEC, '_sem'].map(s => [t + s, 1]))); render(); },
   fxDrill: r => fxDrill(r), fxDia: r => fxDia(r),
+  recFonte: ref => trocarFonteReceita(ref),
   dReg: r => { DREF.reg = r; render(); }, dPer: t => { DREF.per.tipo = t; render(); }, lPer: t => { LF().per.tipo = t; render(); }, lSit: k => { LF().sit = k; render(); }, lVq: k => { const F = LF(); const [a, b] = atalhoVenc(k); if (F.vDe === a && F.vAte === b) { F.vDe = F.vAte = ''; } else { F.vDe = a; F.vAte = b; } render(); }, lLimpar: () => { const F = LF(); Object.assign(F, {sit:'abertos', base:'venc', vDe:'', vAte:'', pessoas:[], formas:[], contas:[]}); V.p.busca = ''; render(); }, rcPer: t => { RCF.per.tipo = t; render(); }, rkPer: t => { RKF.per.tipo = t; render(); }, rkBase: b => { RKF.base = b; render(); }, rkCat: c => { if (!c) RKF.cats = []; else RKF.cats = RKF.cats.includes(c) ? RKF.cats.filter(x => x !== c) : [...RKF.cats, c]; render(); }, rkGraf: () => { RKF.grafTodos = !RKF.grafTodos; render(); }, rkOrd: k => { RKF.ord = RKF.ord.k === k ? {k, d:-RKF.ord.d} : {k, d:k === 'nome' || k === 'abc' ? 1 : -1}; render(); }, rcCat: c => { if (!c) RCF.cats = []; else RCF.cats = RCF.cats.includes(c) ? RCF.cats.filter(x => x !== c) : [...RCF.cats, c]; render(); }, rcItem: r => modalItemCompras(r), dreDrill: r => dreDrill(r),
   novoGrupo: sec => { const n = prompt('Nome do novo grupo em ' + SECOES[sec].nome + ':'); if (n && n.trim()) salvarPlano(g => g.push({id:'g' + uid(), secao:sec, nome:n.trim(), contas:[]}), 'Grupo criado'); },
   gMover: id => modalMoverGrupo(id), gSobe: id => subirDescerGrupo(id, -1), gDesce: id => subirDescerGrupo(id, 1),
