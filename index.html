@@ -1596,7 +1596,7 @@ R.pagar = () => telaLanc('P');
 R.receber = () => telaLanc('R');
 function optsContas(tipo, sel){
   const secs = ORDEM_SEC.filter(s => tipo === 'R' ? SECOES[s].nat === 'R' : SECOES[s].nat === 'P');
-  return secs.map(s => PLANO().filter(g => g.secao === s).map(g => `<optgroup label="${esc(SECOES[s].nome + ' › ' + g.nome)}">${g.contas.filter(c => c.ativo !== false || c.id === sel).filter(c => c.id !== 'd_taxas').map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</optgroup>`).join('')).join('');
+  return secs.map(s => PLANO().filter(g => g.secao === s).map(g => `<optgroup label="${esc(SECOES[s].nome + ' › ' + g.nome)}">${g.contas.filter(c => c.ativo !== false || c.id === sel).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.id === 'd_taxas' ? c.nome.replace(/\s*\(automático\)/, '') : c.nome)}</option>`).join('')}</optgroup>`).join('')).join('');
 }
 const optsBancos = sel => FIN().bancos.map(b => `<option value="${b.id}" ${b.id === sel ? 'selected' : ''}>${esc(b.nome)}</option>`).join('');
 /* atalhos de despesas fixas: [rótulo, nome da conta no plano, descrição] */
