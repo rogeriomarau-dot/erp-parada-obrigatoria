@@ -326,7 +326,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.26.0";
+const VERSAO = "3.27.0";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -1393,12 +1393,35 @@ const FIN_PADRAO = {
 const FIN = () => { const f = S.fin || {}; return { bancos: (f.bancos && f.bancos.length) ? f.bancos : FIN_PADRAO.bancos, formas: Object.assign({}, FIN_PADRAO.formas, f.formas || {}), metaCMV: f.metaCMV ?? FIN_PADRAO.metaCMV, cmvModo: f.cmvModo || 'compras', ded: Object.assign({}, FIN_PADRAO.ded, f.ded || {}) }; };
 /* contas sempre em ordem alfabética dentro do grupo (plano, DRE, fluxo e listas de seleção) */
 const ordAlfa = (a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR', {sensitivity:'base', numeric:true});
-let _plOrd = null, _plRef = null;
+/* A DRE é o espelho do plano: todo valor tem de cair em uma conta do plano. As diferenças na baixa (juros, multas e descontos) usam
+   a conta marcada com `dif` ou, sem marca, a de mesmo nome no bloco. Se não houver e existir diferença lançada, a conta entra no plano. */
+const CONTAS_DIF = {
+  _descConcedido:{secao:'deducoes', nome:'Descontos concedidos', cls:'variavel'},
+  _jurosRec:{secao:'fin_rec', nome:'Juros recebidos'},
+  _descObtido:{secao:'fin_rec', nome:'Descontos obtidos'},
+  _juros:{secao:'fin_desp', nome:'Juros e multas por atraso'}
+};
+const CONTAS_REC_VENDA = ['r_alim', 'r_beb'];
+const difLanc = l => l.status !== 'pago' || !l.diferenca || l.origem === 'venda' ? '' : l.tipo === 'P' ? (l.diferenca > 0 ? '_juros' : '_descObtido') : (l.diferenca > 0 ? '_jurosRec' : '_descConcedido');
+function comContasDif(G, usadas){
+  Object.entries(CONTAS_DIF).forEach(([k, d]) => {
+    if (G.some(g => g.contas.some(c => c.dif === k))) return;
+    const gs = G.filter(g => g.secao === d.secao); const marca = (g, c) => { g.contas[g.contas.indexOf(c)] = Object.assign({}, c, {dif:k}); };
+    for (const g of gs) { const c = g.contas.find(x => !x.dif && semAcento(x.nome) === semAcento(d.nome)); if (c) return marca(g, c); }
+    if (!usadas.has(k)) return;
+    let g = gs[gs.length - 1];
+    if (!g) { g = {id:'g' + k, secao:d.secao, nome:SECOES[d.secao].nome, contas:[]}; const o = ORDEM_SEC.indexOf(d.secao); const i = G.findIndex(x => ORDEM_SEC.indexOf(x.secao) > o); G.splice(i < 0 ? G.length : i, 0, g); }
+    g.contas.push(Object.assign({id:k, nome:d.nome, ativo:true, dif:k}, d.cls ? {cls:d.cls} : {})); });
+  return G; }
+let _plOrd = null, _plRef = null, _plLanc = null;
 const PLANO = () => { const base = (S.plano && Array.isArray(S.plano.grupos)) ? S.plano.grupos : 'padrao';
-  if (_plRef !== base || !_plOrd) { _plRef = base; _plOrd = (base === 'padrao' ? planoPadrao() : base).map(g => Object.assign({}, g, {contas:[...(g.contas || [])].sort(ordAlfa)})); } return _plOrd; };
+  if (_plRef !== base || _plLanc !== S.lancamentos || !_plOrd) { _plRef = base; _plLanc = S.lancamentos;
+    _plOrd = comContasDif((base === 'padrao' ? planoPadrao() : base).map(g => Object.assign({}, g, {contas:[...(g.contas || [])]})), new Set(S.lancamentos.map(difLanc)));
+    _plOrd.forEach(g => g.contas.sort(ordAlfa)); } return _plOrd; };
 let _pidx = null, _pidxRef = null;
 function PIDX(){ const g = PLANO(); if (_pidxRef === g && _pidx) return _pidx; const m = {}; g.forEach(gr => gr.contas.forEach(c => m[c.id] = {c, g:gr, secao:gr.secao})); _pidx = m; _pidxRef = g; return m; }
 const nomeConta = id => (PIDX()[id] || {}).c?.nome || '(conta removida)';
+const contaDif = k => { for (const g of PLANO()) for (const c of g.contas) if (c.dif === k) return c.id; return k; };
 const secaoConta = id => (PIDX()[id] || {}).secao;
 const formaKey = f => semAcento(f).replace(/[^a-z0-9]/g, '');
 const addDias = (dia, n) => { const d = new Date(dia + 'T12:00:00'); d.setDate(d.getDate() + (+n || 0)); return diaStr(d); };
@@ -1420,7 +1443,7 @@ function contaReceitaProd(pid, categoria){
   const p = S.produtos.find(x => x.id === pid); const ok = id => id && PIDX()[id] && PIDX()[id].secao === 'receita' && PIDX()[id].c.ativo !== false;
   if (p && ok(p.contaReceita)) return p.contaReceita;
   const beb = p ? (typeof tipoCustoProd === 'function' ? tipoCustoProd(p) === 'bebidas' : p.destino === 'copa') : /bebid|cervej|drink|caipir|vinho|espumant|chopp|refri|suco|agua/.test(semAcento(categoria || ''));
-  const id = beb ? 'r_beb' : 'r_alim'; return ok(id) ? id : '';
+  const id = beb ? 'r_beb' : 'r_alim'; return PIDX()[id] ? id : '';
 }
 function opsReceitaVenda(c, f, its){
   const fin = FIN(); const dia = diaOp(); const ops = [];
@@ -1862,7 +1885,7 @@ function valoresDRE(ano, reg = 'comp'){
     if (l.origem === 'venda' && fonteReceita((l.competencia || data).slice(0, 7)) === 'saipos') return; /* trava: o mês já tem a receita do Saipos */
     if (l.origem === 'venda') { Object.entries(l.rateio || {}).forEach(([c, v]) => add(c, mi, +v || 0, l)); add('d_taxas', mi, taxaLanc(l), l); return; }
     add(l.conta, mi, +l.valor || 0, l); if (l.tipo === 'R' && taxaLanc(l)) add('d_taxas', mi, taxaLanc(l), l);
-    if (l.status === 'pago' && l.diferenca) { if (l.tipo === 'P') add(l.diferenca > 0 ? '_juros' : '_descObtido', mi, Math.abs(l.diferenca), l); else add(l.diferenca > 0 ? '_jurosRec' : '_descConcedido', mi, Math.abs(l.diferenca), l); }
+    const dif = difLanc(l); if (dif) add(contaDif(dif), mi, Math.abs(l.diferenca), l);
   });
   /* vendas importadas (Saipos): receita do mês separada em alimentos (pratos) e bebidas (bar), nos dois regimes */
   Object.entries((S.vendasExt || {}).meses || {}).forEach(([mes, x]) => { if (mes.slice(0, 4) !== String(ano) || fonteReceita(mes) === 'erp') return; const mi = +mes.slice(5, 7) - 1;
@@ -1883,11 +1906,10 @@ R.dre = () => {
   const somaC = ids => { const t = Z(); ids.forEach(id => (m[id] || []).forEach((v, i) => t[i] += v)); return t; };
   const op = (a, b, s = -1) => a.map((v, i) => v + s * b[i]);
   const S_ = {}; ORDEM_SEC.forEach(s => S_[s] = contasSec(s));
-  const X = {deducoes:['_descConcedido'], fin_rec:['_jurosRec', '_descObtido'], fin_desp:['_juros']};
-  const secIds = s => [...S_[s], ...(X[s] || [])];
+  const secIds = s => S_[s];
   const CM = Object.fromEntries(TIPOS_CMV.map(t => [t, Array.from({length:12}, (_, i) => cmvMes(ano, i, t))]));
   const EST = FIN().cmvModo === 'estoque'; const CMV3 = ['cmv_ins', 'cmv_beb', 'cmv_emb'];
-  const cmvT = t => EST ? CM[t].map(x => x.cmv) : somaC([CONTA_T[t]]);
+  const cmvT = t => !PIDX()[CONTA_T[t]] ? Z() : EST ? CM[t].map(x => x.cmv) : somaC([CONTA_T[t]]);
   const rec = somaC(secIds('receita')), ded = somaC(secIds('deducoes')), cmv = TIPOS_CMV.reduce((acc, t) => op(acc, cmvT(t), 1), Z()), per = somaC(secIds('perdas')), dop = somaC(secIds('desp_op')), cmvX = somaC(S_.cmv.filter(id => !['cmv_ins', 'cmv_beb', 'cmv_emb'].includes(id)));
   const frec = somaC(secIds('fin_rec')), fdes = somaC(secIds('fin_desp')), ir = somaC(secIds('ir')), nop = somaC(secIds('nao_op')), dis = somaC(secIds('distrib'));
   const cmvIdsX = EST ? S_.cmv.filter(id => !CMV3.includes(id)) : S_.cmv;
@@ -1908,8 +1930,10 @@ R.dre = () => {
     PLANO().filter(g => g.secao === sec).forEach(g => { const ids = g.contas.map(c => c.id); const t = somaC(ids); const temG = MS.some(i => t[i]); if (F.soValor && !temG) return;
       h += linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), t, 'grp ' + (SECOES[sec] && SECOES[sec].nat === 'R' ? 'ent' : 'sai'), '', ids);
       g.contas.forEach(c => { const a = m[c.id] || Z(); const tem = MS.some(i => a[i]); if (!tem && (F.soValor || c.ativo === false)) return; h += linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + esc(c.nome) , a, 'cta', '', [c.id]); }); });
-    const nomesX = {_descConcedido:'Descontos concedidos no recebimento', _jurosRec:'Juros recebidos', _descObtido:'Descontos obtidos', _juros:'Juros/multas pagos (diferença na baixa)'};
-    (X[sec] || []).forEach(k => { const a = m[k]; if (a && MS.some(i => a[i])) h += linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + nomesX[k], a, 'cta', '', [k]); }); return h; };
+    return h; };
+  /* valores em contas que não existem no plano: ficam fora da DRE, com aviso para corrigir */
+  const fora = Object.keys(m).filter(id => !PIDX()[id] && MS.some(i => m[id][i])); const foraRi = fora.length ? DRE_ROWS.push({label:'Fora do plano de contas', ids:fora}) - 1 : -1;
+  const avisoFora = fora.length ? `<div class="card pad no-print" id="avisoForaPlano" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A"><b>Há ${brl(soma(somaC(fora)))} fora da DRE.</b> São lançamentos em contas que não existem mais no plano de contas. Escolha uma conta do plano para cada um. <button class="btn sm yel" data-a="dreDrill" data-id="${foraRi}:T" style="margin-left:8px">Ver lançamentos</button></div>` : '';
   const head = MS.map(i => `<th class="r">${MESES[i]}</th>${F.av ? '<th class="r">AV%</th>' : ''}${F.ah ? '<th class="r">AH%</th>' : ''}`).join('') + (varios ? '<th class="r">Total</th><th class="r">AV%</th><th class="r">Média/mês</th>' : (F.av ? '' : '<th class="r">% receita</th>'));
   const anos = []; const ys = new Set(S.lancamentos.map(l => +(l.competencia || l.pagoEm || '').slice(0, 4)).filter(Boolean)); anosMais(ys); ys.add(ano); [...ys].sort().forEach(y => anos.push(y));
   return `<div class="card pad no-print" style="margin-bottom:14px"><div class="row" style="gap:16px;align-items:flex-end">
@@ -1920,11 +1944,11 @@ R.dre = () => {
       <label class="row small" style="gap:6px"><input type="checkbox" id="dAH" ${F.ah ? 'checked' : ''} style="accent-color:var(--red)"> AH% (mês a mês)</label>
       <label class="row small" style="gap:6px"><input type="checkbox" id="dSoValor" ${F.soValor ? 'checked' : ''} style="accent-color:var(--red)"> Ocultar contas sem valor</label><span class="sp"></span><button class="btn sm" data-a="imprimir">Imprimir</button></div></div>
   ${precisaOrgReceitas() ? `<div class="card pad no-print" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A"><b>As receitas ainda estão no modelo antigo</b> (por categoria e por mesa/tele/retirada). Clique para agrupar em <b>Vendas de alimentos</b> e <b>Vendas de bebidas</b>; as vendas já lançadas são convertidas. <button class="btn sm yel" data-a="orgRec" style="margin-left:8px">Organizar receitas agora</button></div>` : ''}
-  ${avisoFonteReceita(ano, m0, m1)}
+  ${avisoFora}${avisoFonteReceita(ano, m0, m1)}
   ${temDados ? '' : `<div class="card pad" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A">${caixa ? `<b>Ainda não há pagamentos ou recebimentos baixados em ${ano}.</b> No regime de caixa a DRE usa só o que foi pago/recebido, pela data da baixa.` : `<b>Ainda não há lançamentos com competência em ${ano}.</b> A DRE se monta sozinha com as vendas fechadas e as contas a pagar e a receber.`}</div>`}
   <div class="card tw" style="max-height:72vh;overflow:auto"><table class="t dre"><thead><tr><th>DRE ${caixa ? '(caixa)' : '(competência)'} · ${esc(rotuloPer(F.per, ano))}</th>${head}</tr></thead><tbody>
-    ${linha('RECEITA BRUTA', rec, 'res', 'receita', secIds('receita'))}${det('receita')}
-    ${linha('(−) ' + SECOES.deducoes.nome, ded, 'sec', 'deducoes', secIds('deducoes'))}${det('deducoes')}
+    ${linha('RECEITA BRUTA (receitas operacionais)', rec, 'res', 'receita', secIds('receita'))}${det('receita')}
+    ${temSec('deducoes') ? linha('(−) ' + SECOES.deducoes.nome, ded, 'sec', 'deducoes', secIds('deducoes')) + det('deducoes') : ''}
     ${linha('(=) RECEITA LÍQUIDA', rl, 'res', null, [...secIds('receita'), ...secIds('deducoes')], {res:true})}
     ${linha('(−) ' + SECOES.cmv.nome, cmvT2, 'sec', 'cmv', cmvIdsX, EST ? {cmv:true} : null)}${ab.cmv ? PLANO().filter(g => g.secao === 'cmv').map(g => { const idsG = g.contas.map(c => c.id); const tG = Z(); g.contas.forEach(c => { const tp = ({cmv_ins:'insumos', cmv_beb:'bebidas', cmv_emb:'embalagens'})[c.id]; (tp ? cmvT(tp) : (m[c.id] || Z())).forEach((v, i) => tG[i] += v); });
       return linha('&nbsp;&nbsp;&nbsp;' + esc(g.nome), tG, 'grp sai', null, EST ? idsG.filter(id => !CMV3.includes(id)) : idsG, !EST ? null : {cmv:true, tipos:TIPOS_CMV.filter(t => idsG.includes(({insumos:'cmv_ins', bebidas:'cmv_beb', embalagens:'cmv_emb'})[t]))}) + g.contas.map(c => { const t = ({cmv_ins:'insumos', cmv_beb:'bebidas', cmv_emb:'embalagens'})[c.id]; if (!t || !EST) { const a = m[c.id] || Z(); if (!MS.some(i => a[i]) && (F.soValor || c.ativo === false)) return ''; return linha('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + esc(c.nome), a, 'cta', '', [c.id]); }
@@ -1940,9 +1964,9 @@ R.dre = () => {
         + L('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="small">(+) Compras pagas no mês</span>', x => x.compras, 'cta', () => true, soma(A.map(x => x.compras)))
         + L('&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="small">(−) Estoque final (contagem)</span>', x => x.ef, 'cta', x => x.temContagem, temAlg ? (A[m1].temContagem ? A[m1].ef : null) : null); }).join(''); }).join('')
       + (!EST ? '' : `<tr class="cta"><td colspan="${1 + MS.length * (1 + (F.av ? 1 : 0) + (F.ah ? 1 : 0)) + (varios ? 3 : (F.av ? 0 : 1))}" class="small muted">${MS.some(i => !CM.insumos[i].temContagem) ? 'Meses sem contagem de estoque: CMV = compras pagas no mês. ' : ''}Clique num valor para ver o detalhe. Contagens em Compras e estoque › Inventário.</td></tr>`) : ''}
-    ${linha('(−) ' + SECOES.perdas.nome, per, 'sec', 'perdas', secIds('perdas'))}${det('perdas')}
+    ${temSec('perdas') ? linha('(−) ' + SECOES.perdas.nome, per, 'sec', 'perdas', secIds('perdas')) + det('perdas') : ''}
     ${linha('(=) LUCRO BRUTO (MARGEM DE CONTRIBUIÇÃO)', lb, 'res', null, ID_LB, {res:true, cmv:EST})}
-    ${linha('(−) ' + SECOES.desp_op.nome, dop, 'sec', 'desp_op', secIds('desp_op'))}${det('desp_op')}
+    ${temSec('desp_op') ? linha('(−) ' + SECOES.desp_op.nome, dop, 'sec', 'desp_op', secIds('desp_op')) + det('desp_op') : ''}
     ${linha('(=) RESULTADO OPERACIONAL (EBITDA)', ro, 'res', null, ID_RO, {res:true, cmv:EST})}
     ${temSec('fin_rec') ? linha('(+) ' + SECOES.fin_rec.nome, frec, 'sec', 'fin_rec', secIds('fin_rec')) + det('fin_rec') : ''}
     ${temSec('fin_desp') ? linha('(−) ' + SECOES.fin_desp.nome, fdes, 'sec', 'fin_desp', secIds('fin_desp')) + det('fin_desp') : ''}
@@ -1966,16 +1990,15 @@ async function excluirVendaLote(id){
 function dreDrill(ref){
   const [ri, mi] = ref.split(':'); const row = DRE_ROWS[+ri]; if (!row || !DRE_DET) return; const [m0, m1] = faixa(DREF.per);
   const meses = mi === 'T' ? Array.from({length:m1 - m0 + 1}, (_, k) => m0 + k) : [+mi]; const its = [];
-  const secDe = id => ({_descConcedido:'deducoes', _jurosRec:'fin_rec', _descObtido:'fin_rec', _juros:'fin_desp'})[id] || (PIDX()[id] || {}).secao; const sinal = id => row.res ? (['receita', 'fin_rec'].includes(secDe(id)) ? 1 : -1) : 1;
+  const secDe = id => (PIDX()[id] || {}).secao; const sinal = id => row.res ? (['receita', 'fin_rec'].includes(secDe(id)) ? 1 : -1) : 1;
   row.ids.forEach(id => meses.forEach(i => ((DRE_DET[id] || {})[i] || []).forEach(x => its.push({...x, v:x.v * sinal(id), conta:id}))));
-  if (row.cmv) meses.forEach(i => (row.tipos || TIPOS_CMV).forEach(t => { const x = cmvMes(DREF.ano, i, t); if (!x.cmv) return;
+  if (row.cmv) meses.forEach(i => (row.tipos || TIPOS_CMV).filter(t => PIDX()[CONTA_T[t]]).forEach(t => { const x = cmvMes(DREF.ano, i, t); if (!x.cmv) return;
     its.push({v:row.res ? -x.cmv : x.cmv, conta:({insumos:'cmv_ins', bebidas:'cmv_beb', embalagens:'cmv_emb'})[t], cmvRef:t + ':' + i, l:{competencia:`${DREF.ano}-${pad(i + 1)}-01`, pagoEm:`${DREF.ano}-${pad(i + 1)}-01`, desc:`CMV ${NOME_TIPO[t]} · ${MESES_L[i]}`, pessoa:x.temContagem ? 'estoque inicial + compras − estoque final' : 'compras pagas no mês (sem contagem de estoque)', status:'cmv'}}); }));
   its.sort((a, b) => ((a.l.competencia || '') < (b.l.competencia || '') ? -1 : 1));
   const tot = its.reduce((s, x) => s + x.v, 0); const caixa = DREF.reg === 'caixa';
-  const nomeC = id => ({_descConcedido:'Descontos concedidos', _jurosRec:'Juros recebidos', _descObtido:'Descontos obtidos', _juros:'Juros/multas pagos', d_taxas:'Taxas de cartões e vouchers'})[id] || nomeConta(id);
   abrirModal(`<div class="mh"><h3>${row.label.replace(/&nbsp;/g, '').replace(/^\([^)]*\)\s*/, '')}</h3><button class="btn sm ghost" data-a="fecharModal">✕</button></div><div class="mb">
     <p class="small muted" style="margin-top:0">DRE · ${mi === 'T' ? esc(rotuloPer(DREF.per, DREF.ano)) : MESES_L[+mi] + '/' + DREF.ano} · ${caixa ? 'regime de caixa (data da baixa)' : 'por competência'}</p>
-    ${its.length ? `<div class="tw"><table class="t"><thead><tr><th>${caixa ? 'Baixa' : 'Competência'}</th><th>Descrição</th><th>Conta</th><th>Situação</th><th class="r">Valor</th></tr></thead><tbody>${its.map(x => `<tr><td class="num">${dataBR(caixa ? x.l.pagoEm : x.l.competencia)}</td><td><b>${esc(x.l.desc || '')}</b><div class="small muted">${esc([x.l.pessoa, x.l.doc, x.l.parcela ? 'parc. ' + x.l.parcela : ''].filter(Boolean).join(' · '))}</div></td><td class="small">${esc(nomeC(x.conta))}</td><td>${x.cmvRef ? `<button class="btn sm" data-a="cmvDet" data-id="${x.cmvRef}">ver cálculo</button>` : x.l.status === 'pago' ? '<span class="chip ok">' + (x.l.tipo === 'P' ? 'pago' : 'recebido') + '</span>' : '<span class="chip aberta">em aberto</span>'}</td><td class="r num" style="${x.v < 0 ? 'color:var(--red)' : ''}">${brl(x.v)}</td></tr>`).join('')}<tr><td colspan="4"><b>Total</b></td><td class="r num"><b>${brl(tot)}</b></td></tr></tbody></table></div>` : '<div class="empty">Sem lançamentos.</div>'}</div>`, 'wide');
+    ${its.length ? `<div class="tw"><table class="t"><thead><tr><th>${caixa ? 'Baixa' : 'Competência'}</th><th>Descrição</th><th>Conta</th><th>Situação</th><th class="r">Valor</th></tr></thead><tbody>${its.map(x => `<tr><td class="num">${dataBR(caixa ? x.l.pagoEm : x.l.competencia)}</td><td><b>${esc(x.l.desc || '')}</b><div class="small muted">${esc([x.l.pessoa, x.l.doc, x.l.parcela ? 'parc. ' + x.l.parcela : ''].filter(Boolean).join(' · '))}</div></td><td class="small">${esc(nomeConta(x.conta))}${!PIDX()[x.conta] && x.l.id && x.l.origem !== 'venda' ? `<div><button class="btn sm yel" data-a="editLanc" data-id="${x.l.id}">Escolher conta</button></div>` : ''}</td><td>${x.cmvRef ? `<button class="btn sm" data-a="cmvDet" data-id="${x.cmvRef}">ver cálculo</button>` : x.l.status === 'pago' ? '<span class="chip ok">' + (x.l.tipo === 'P' ? 'pago' : 'recebido') + '</span>' : '<span class="chip aberta">em aberto</span>'}</td><td class="r num" style="${x.v < 0 ? 'color:var(--red)' : ''}">${brl(x.v)}</td></tr>`).join('')}<tr><td colspan="4"><b>Total</b></td><td class="r num"><b>${brl(tot)}</b></td></tr></tbody></table></div>` : '<div class="empty">Sem lançamentos.</div>'}</div>`, 'wide');
 }
 
 /* ============================== FLUXO DE CAIXA (como no Truckcar) ============================== */
@@ -2065,7 +2088,7 @@ function fxDia(ref){ const [d, t] = ref.split(':'); const lista = FX_ROWS[0].its
 /* ============================== PLANO DE CONTAS ============================== */
 R.plano = () => {
   const G2 = PLANO(); const bqPl = semAcento(V.p.busca || ''); const salvo = !!(S.plano && S.plano.grupos); const antigo = precisaReorganizar();
-  const AUTO = ['r_salao','r_tele','r_retirada','r_servico','r_entrega','d_taxas'];
+  const AUTO = ['r_alim','r_beb','r_salao','r_tele','r_retirada','r_servico','r_entrega','d_taxas'];
   const tagCl = c => '';
   const selCl = (c, sec) => SEC_CLASSIF.includes(sec) ? `<select class="inp" data-cls="${c.id}" title="Classificação (margem de contribuição e ponto de equilíbrio)" style="width:200px;min-height:30px;padding:3px 8px;font-size:13px;font-weight:600;${COR_CLASSE[classeConta(c.id)] || ''}">${Object.entries(CLASSES).filter(([k]) => sec !== 'desp_op' || CLASSES_DESP_OP.includes(k) || k === classeConta(c.id)).map(([k, t]) => `<option value="${k}" ${classeConta(c.id) === k ? 'selected' : ''}>${t}</option>`).join('')}</select>` : '';
   const selClOld = (c, sec) => false ? `<select class="inp" data-cls="${c.id}" style="min-height:30px;padding:3px 8px;font-size:13px"><option value="fixa" ${classeConta(c.id) === 'fixa' ? 'selected' : ''}>Despesa fixa</option><option value="variavel" ${classeConta(c.id) === 'variavel' ? 'selected' : ''}>Despesa variável</option></select>` : (['deducoes', 'perdas'].includes(sec) ? '<span class="chip aberta">variável</span>' : '');
@@ -2080,9 +2103,9 @@ R.plano = () => {
       const gs = G2.filter(x => x.secao === s), gi = gs.indexOf(g), fixoG = grupoPreso(g);
       return `<tr class="cat" draggable="true" data-gdrag="${g.id}" style="cursor:grab"><td colspan="2"><span class="no-print" title="Arraste para mudar a ordem ou o bloco" style="cursor:grab;color:var(--muted);margin-right:6px;font-size:16px">⠿</span>${esc(g.nome)}${SEC_CLASSIF.includes(s) && g.contas.length ? ` <span class="small muted" style="font-family:var(--f-b);font-weight:500">· ${nF} fixa${nF === 1 ? '' : 's'}${nFV ? ` · ${nFV} fixa${nFV === 1 ? '' : 's'}-variáve${nFV === 1 ? 'l' : 'is'}` : ''} · ${nV} variáve${nV === 1 ? 'l' : 'is'}</span>` : ''}</td><td class="r" colspan="2" style="white-space:normal"><button class="btn sm ghost" data-a="gSobe" data-id="${g.id}" title="Subir o grupo" ${gi <= 0 ? 'disabled' : ''}>▲</button><button class="btn sm ghost" data-a="gDesce" data-id="${g.id}" title="Descer o grupo" ${gi >= gs.length - 1 ? 'disabled' : ''}>▼</button>
         <button class="btn sm no-print" data-a="gMover" data-id="${g.id}" title="Escolher para onde levar o grupo">Mover…</button>
-        <button class="btn sm" data-a="novaConta" data-id="${g.id}">+ Conta</button> <button class="btn sm" data-a="renGrupo" data-id="${g.id}">Renomear</button>${grupoPreso(g) || g.contas.some(c => usoConta(c.id)) ? '' : ` <button class="btn sm danger" data-a="delGrupo" data-id="${g.id}">Excluir${g.contas.length ? ' grupo' : ''}</button>`}</td></tr>
+        <button class="btn sm" data-a="novaConta" data-id="${g.id}">+ Conta</button> <button class="btn sm" data-a="renGrupo" data-id="${g.id}">Editar</button>${grupoPreso(g) || g.contas.some(c => usoConta(c.id)) ? '' : ` <button class="btn sm danger" data-a="delGrupo" data-id="${g.id}">Excluir${g.contas.length ? ' grupo' : ''}</button>`}</td></tr>
       ${g.contas.filter(c => !bqPl || semAcento(g.nome).includes(bqPl) || semAcento(c.nome).includes(bqPl)).map(c => `<tr style="${c.ativo === false ? 'opacity:.45' : ''}"><td style="padding-left:24px">${esc(c.nome)}${c.ativo === false ? ' <span class="chip neu">inativa</span>' : ''}${AUTO.includes(c.id) ? ' <span class="chip info">automática</span>' : ''} ${tagCl(c)}</td><td style="width:205px">${selCl(c, s)}</td><td style="width:175px">${G2.filter(x => x.secao === s).length > 1 ? `<select class="inp" data-mov="${c.id}" style="min-height:30px;padding:3px 8px;font-size:13px;width:170px" title="Mover para o grupo">${G2.filter(x => x.secao === s).map(x => `<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${x.id === g.id ? 'Grupo: ' : 'Mover para: '}${esc(x.nome)}</option>`).join('')}</select>` : ''}</td>
-        <td class="r pl-acts" style="white-space:nowrap;width:1%"><button class="btn sm ghost" data-a="renConta" data-id="${c.id}">Renomear</button>${AUTO.includes(c.id) || ['cmv_ins', 'cmv_beb', 'cmv_emb'].includes(c.id) ? '' : ` <button class="btn sm ghost" data-a="togConta" data-id="${c.id}">${c.ativo === false ? 'Ativar' : 'Desativar'}</button>${usoConta(c.id) ? ` <button class="btn sm ghost" disabled title="Esta conta tem ${usoConta(c.id)} lançamento(s) e não pode ser excluída. Use Desativar para ela sumir dos lançamentos novos." style="opacity:.45;cursor:help">Excluir</button>` : ` <button class="btn sm ghost danger" data-a="delConta" data-id="${c.id}">Excluir</button>`}`}</td></tr>`).join('')}`; }).join('')}</tbody></table></div>`).join('')}`;
+        <td class="r pl-acts" style="white-space:nowrap;width:1%"><button class="btn sm ghost" data-a="renConta" data-id="${c.id}">Editar</button>${c.ativo !== false && (AUTO.includes(c.id) || ['cmv_ins', 'cmv_beb', 'cmv_emb'].includes(c.id)) ? '' : ` <button class="btn sm ghost" data-a="togConta" data-id="${c.id}">${c.ativo === false ? 'Ativar' : 'Desativar'}</button>${usoConta(c.id) ? ` <button class="btn sm ghost" disabled title="Esta conta tem ${usoConta(c.id)} lançamento(s) e não pode ser excluída. Use Desativar para ela sumir dos lançamentos novos." style="opacity:.45;cursor:help">Excluir</button>` : ` <button class="btn sm ghost danger" data-a="delConta" data-id="${c.id}">Excluir</button>`}`}</td></tr>`).join('')}`; }).join('')}</tbody></table></div>`).join('')}`;
 };
 /* blocos opcionais (financeiras, IR, não operacionais, distribuição): sem grupos, não aparecem na DRE */
 const temSec = sec => PLANO().some(g => g.secao === sec);
@@ -2126,7 +2149,7 @@ function subirDescerGrupo(id, d){ const g0 = PLANO().find(g => g.id === id); if 
     else if (!tr && sec) moverGrupo(id, null, sec.dataset.gsec); });
 })();
 /* quantos lançamentos usam a conta (inclui rateio das vendas e insumos/fichas que apontam para ela) */
-const usoConta = id => S.lancamentos.filter(l => l.conta === id || l.contaAnterior === id || (l.rateio && l.rateio[id] != null)).length;
+const usoConta = id => S.lancamentos.filter(l => l.conta === id || (difLanc(l) && contaDif(difLanc(l)) === id) || l.contaAnterior === id || (l.rateio && l.rateio[id] != null)).length;
 function precisaReorganizar(){ if (!(S.plano && S.plano.grupos)) return false; const G2 = S.plano.grupos;
   return G2.filter(g => g.secao === 'cmv').some(g => g.contas.some(c => c.ativo !== false && !['cmv_ins', 'cmv_beb', 'cmv_emb'].includes(c.id))) || !G2.some(g => g.contas.some(c => c.id === 'cmv_ins')); }
 async function reorganizarPlano(){
@@ -3140,14 +3163,13 @@ function simMes(m, ano, i){
   const estoque = FIN().cmvModo === 'estoque';
   PLANO().forEach(g => g.contas.forEach(c => { const v = val(c.id), s = g.secao, cl = classeConta(c.id);
     if (s === 'receita') o[c.id === 'r_beb' ? 'beb' : ['r_servico', 'r_entrega'].includes(c.id) ? 'serv' : /^outras/.test(semAcento(g.nome)) ? 'outras' : 'alim'] += v;
-    else if (s === 'deducoes') o[c.id === 'd_taxas' || cl === 'imposto' ? 'ded' : TRAT_CL[cl] === 'V' ? 'dvar' : 'dfix'] += v;
+    else if (s === 'deducoes') o[c.id === 'd_taxas' || c.dif === '_descConcedido' || cl === 'imposto' ? 'ded' : TRAT_CL[cl] === 'V' ? 'dvar' : 'dfix'] += v;
     else if (s === 'cmv') { if (!estoque || !Object.values(CONTA_T).includes(c.id)) o.cmv += v; }
     else if (s === 'perdas') o.cmv += v;
     else if (s === 'desp_op') o[cl === 'variavel' ? 'dvar' : cl === 'fixavar' ? 'dfv' : 'dfix'] += v;
     else if (s === 'fin_desp' || s === 'ir') o.fin += v;
     else if (s === 'fin_rec') o.fin -= v; }));
-  if (estoque) TIPOS_CMV.forEach(t => o.cmv += cmvMes(ano, i, t).cmv);
-  o.ded += val('_descConcedido'); o.fin += val('_juros') - val('_jurosRec') - val('_descObtido');
+  if (estoque) TIPOS_CMV.filter(t => PIDX()[CONTA_T[t]]).forEach(t => o.cmv += cmvMes(ano, i, t).cmv);
   o.rec = o.alim + o.beb + o.serv + o.outras; return o; }
 /* média mensal do período: {n, meses, sem (meses com despesa e sem receita), ...valores} ou null */
 function simBase(){
@@ -3325,11 +3347,11 @@ const ACOES = {
   xmlNF: () => { const f = $('#fileXml'); f.value = ''; f.onchange = () => { const fs = [...f.files]; if (!fs.length) return; const prox = () => { const x = fs.shift(); if (x) { importarXML(x); if (fs.length) { const w = setInterval(() => { if (!ND && $('#modal').classList.contains('hide')) { clearInterval(w); prox(); } }, 500); } } }; prox(); }; f.click(); },
   invSalvar: () => salvarInventario(), invDescRasc: () => { if (!INVD) return; invRascApagar(INVD.mes); const m = INVD.mes; INVD = null; V.p.mes = m; render(); toast('Rascunho da contagem descartado'); }, invCopiar: () => copiarUltimaContagem(), invAbrir: m => { V.p.mes = m; INVD = null; render(); window.scrollTo(0, 0); }, invExcluir: m => excluirInventario(m), cmvDet: r => { const [t, i] = r.split(':'); detalheCMV(DREF.ano, +i, t); },
   orgEmb: () => organizarEmbalagens(), reorgPlano: () => reorganizarPlano(), orgRec: () => organizarReceitas(), prodDia: d => produtosDoDia(d), versPlano: () => modalVersoesPlano(), restPlano: i => restaurarPlano(i),
-  delConta: id => { const c = PIDX()[id]; if (!c) return; const n = usoConta(id); if (n) return toast(`Esta conta tem ${n} lançamento(s). Use Desativar para manter o histórico.`, 1);
+  delConta: id => { const c = PIDX()[id]; if (!c) return; if (CONTAS_REC_VENDA.includes(id)) return toast('Esta conta recebe as vendas do Saipos e do ERP e não pode ser excluída.', 1); const n = usoConta(id); if (n) return toast(`Esta conta tem ${n} lançamento(s). Use Desativar para manter o histórico.`, 1);
     if (confirm(`Excluir a conta "${c.c.nome}"? Ela não tem lançamentos.`)) salvarPlano(g => g.forEach(x => x.contas = x.contas.filter(k => k.id !== id)), 'Conta excluída'); },
   delGrupo: id => { const g0 = PLANO().find(g => g.id === id); if (!g0) return; const n = g0.contas.reduce((t, c) => t + usoConta(c.id), 0); if (n || grupoPreso(g0)) return toast('As contas deste grupo têm lançamentos. Desative as contas para manter o histórico.', 1); const so = PLANO().filter(g => g.secao === g0.secao).length === 1 && !['receita', 'deducoes', 'cmv', 'desp_op'].includes(g0.secao);
     if (confirm(`Excluir o grupo "${g0.nome}"${g0.contas.length ? ` e suas ${g0.contas.length} conta(s) (${g0.contas.map(c => c.nome).join(', ')})` : ''}?${so ? `\n\nÉ o último grupo do bloco ${SECOES[g0.secao].nome}: o bloco deixa de aparecer na DRE.` : ''}`)) salvarPlano(g => { const i = g.findIndex(x => x.id === id); if (i >= 0) g.splice(i, 1); }, 'Grupo excluído'); },
-  togConta: id => salvarPlano(g => g.forEach(x => x.contas.forEach(c => { if (c.id === id) c.ativo = c.ativo === false; })), 'Conta atualizada'),
+  togConta: id => CONTAS_REC_VENDA.includes(id) && (PIDX()[id] || {c:{}}).c.ativo !== false ? toast('Esta conta recebe as vendas do Saipos e do ERP e não pode ser desativada.', 1) : salvarPlano(g => g.forEach(x => x.contas.forEach(c => { if (c.id === id) c.ativo = c.ativo === false; })), 'Conta atualizada'),
   restaurar: () => { const f = $('#fileBk'); if (f) { f.value = ''; f.onchange = () => f.files[0] && restaurarBackup(f.files[0]); f.click(); } },
   novoForn: () => modalForn(), editForn: id => modalForn(id), exclForn: id => excluirForn(id), backup: () => backup(),
   importFichas: () => importarFichas(), novoIns: () => modalIns(), editIns: id => modalIns(id),
