@@ -258,6 +258,17 @@ table.dre tr.res td.dr,table.dre tr.sec td.dr,table.dre tr.grp td.dr{cursor:poin
 .persona .ic{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-family:var(--f-d);font-weight:800;font-size:18px;color:#fff;background:var(--ink)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
 .dot.on{background:#26a65b}.dot.off{background:var(--red)}
+/* ---------- simulador ---------- */
+.simg{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:28px;margin-top:18px;align-items:start}
+.simc{display:grid;gap:14px}
+.simc label{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:baseline;font-size:14px;font-weight:600;color:var(--muted)}
+.simc label b{color:var(--ink);text-align:right}
+.simc input{grid-column:1/-1;width:100%;min-height:32px;margin:0;accent-color:var(--red)}
+.simc input:disabled{opacity:.4}
+.simll{font-family:var(--f-d);font-size:52px;font-weight:700;line-height:1.1}
+table.t tr.simt td{background:#F3EFE9;font-weight:700}
+@media (max-width:900px){.simg{grid-template-columns:1fr;gap:18px}#simR{display:contents}.simhd{order:-1;position:sticky;top:var(--topH,59px);z-index:3;background:var(--surface);padding:8px 0;border-bottom:1px solid var(--line)}.simll{font-size:38px}}
+@media (max-width:640px){#simR table.t{font-size:13px}#simR table.t th,#simR table.t td{padding:8px 5px}#simR table.t .small{display:block;font-size:11px}}
 #printHead{display:none}
 @media print{
   @page{size:A4 landscape;margin:10mm}
@@ -315,7 +326,7 @@ img[src=""]{display:none}
    abre em MODO DEMONSTRAÇÃO (dados só no navegador, sem impressão real).
    ===================================================================== */
 const CFG = {};
-const VERSAO = "3.25.0";
+const VERSAO = "3.26.0";
 const NUVEM = !!CFG.projectId;
 const LOGO = "";
 const CARDAPIO = {"produtos":[],"adicionais":[]};
@@ -522,6 +533,7 @@ const VIEWS = {
   gruposins:{t:'Grupos de insumos', p:['admin']},
   pagar:{t:'Contas a pagar', p:['admin']}, receber:{t:'Contas a receber', p:['admin']}, dre:{t:'DRE', p:['admin']}, fluxo:{t:'Fluxo de caixa', p:['admin']}, plano:{t:'Plano de contas', p:['admin']}, fornecedores:{t:'Fornecedores', p:['admin']},
   insumos:{t:'Insumos', p:['admin']}, subprodutos:{t:'Subprodutos', p:['admin']}, fichas:{t:'Fichas técnicas', p:['admin']}, cmv:{t:'Cardápio CMV', p:['admin']}, relcompras:{t:'Relatório de compras', p:['admin']}, ranking:{t:'Ranking de rentabilidade · Curva ABC', p:['admin']}, inventario:{t:'Inventário (contagem de estoque)', p:['admin']}, receita:{t:'Ficha técnica', p:['admin']},
+  simulador:{t:'Simulador de resultado', p:['admin']},
   config:{t:'Configurações', p:['admin']},
   usuarios:{t:'Usuários e acessos', p:['admin']}
 };
@@ -537,7 +549,7 @@ function desenharMenu(){
     ${U.perfil === 'admin' ? `<div class="grp">Financeiro</div>${a('dre','DRE')}${a('fluxo','Fluxo de caixa')}${a('pagar','Contas a pagar')}${a('receber','Contas a receber')}${a('plano','Plano de contas')}
     <div class="grp">Fichas técnicas</div>${a('cmv','Cardápio CMV')}${a('fichas','Fichas técnicas')}${a('subprodutos','Subprodutos')}${a('insumos','Insumos')}${a('gruposins','Grupos de insumos')}
     <div class="grp">Compras e estoque</div>${a('inventario','Inventário (contagem)')}${off('Estoque e CMV teórico')}
-    <div class="grp">Relatórios gerenciais</div>${a('ranking','Ranking CMV · Curva ABC')}${a('relcompras','Relatório de compras')}` : ''}
+    <div class="grp">Relatórios gerenciais</div>${a('ranking','Ranking CMV · Curva ABC')}${a('relcompras','Relatório de compras')}${a('simulador','Simulador de resultado')}` : ''}
     ${U.perfil === 'admin' ? `<div class="grp">Administração</div>${a('config','Configurações')}${a('usuarios','Usuários e acessos')}` : ''}
     <div class="grp" style="padding-top:22px;font-size:11px;letter-spacing:.4px;text-transform:none;color:#8a827b;font-weight:500">Versão ${VERSAO}${NUVEM ? '' : ' · demonstração'}</div>
   </nav>`;
@@ -595,7 +607,7 @@ function render(){
   const ae = document.activeElement; const fid = ae && ae.id && $('#view').contains(ae) ? ae.id : null; const sel = fid && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null;
   const fn = R[V.view] || R.mesas; const sy = window.scrollY;
   $('#view').innerHTML = fn();
-  desenharTopo(); desenharMenu();
+  desenharTopo(); desenharMenu(); if (V.view === 'simulador') simAtualiza();
   if (fid) { const el = document.getElementById(fid); if (el) { _restaurando = true; el.focus(); _restaurando = false; if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch {} } }
   const rt = document.getElementById('recTopo'); if (rt) { const f = () => document.documentElement.style.setProperty('--recH', rt.offsetHeight + 'px'); f(); if (window.ResizeObserver) new ResizeObserver(f).observe(rt); }
   if (V.keepScroll) window.scrollTo(0, sy); V.keepScroll = true;
@@ -3114,8 +3126,86 @@ R.ranking = () => {
 };
 
 
+/* ================================ SIMULADOR ================================
+   "E se mudar o preço, o movimento ou as despesas?" Parte da média mensal da DRE por competência no período escolhido
+   (só meses com receita) e recalcula o lucro líquido. Só lê os dados: nada é gravado. */
+const SIMF = Object.assign(novoPerRK(), {auto:true, chaveAuto:''});
+const SIM_ZERO = {preco:0, mov:0, beb:0, custo:0, ded:0, dvar:0, dfv:0, dfix:0};
+const SIM = Object.assign({}, SIM_ZERO);
+const SIM_CTL = [['preco','Preço de venda',-20,30,1],['mov','Movimento (quantidade vendida)',-50,50,1],['beb','Venda de bebidas, além do movimento',-50,100,1],['custo','Custo das mercadorias',-30,30,1],
+  ['ded','Impostos e taxas de cartão',-5,5,.1],['dvar','Despesas variáveis',-50,50,1],['dfv','Despesas fixas-variáveis',-50,50,1],['dfix','Despesas fixas',-50,50,1]];
+/* valores de um mês, em R$; a soma das partes é sempre o lucro líquido da DRE */
+function simMes(m, ano, i){
+  const val = id => (m[id] || [])[i] || 0; const o = {alim:0, beb:0, serv:0, outras:0, ded:0, cmv:0, dvar:0, dfv:0, dfix:0, fin:0};
+  const estoque = FIN().cmvModo === 'estoque';
+  PLANO().forEach(g => g.contas.forEach(c => { const v = val(c.id), s = g.secao, cl = classeConta(c.id);
+    if (s === 'receita') o[c.id === 'r_beb' ? 'beb' : ['r_servico', 'r_entrega'].includes(c.id) ? 'serv' : /^outras/.test(semAcento(g.nome)) ? 'outras' : 'alim'] += v;
+    else if (s === 'deducoes') o[c.id === 'd_taxas' || cl === 'imposto' ? 'ded' : TRAT_CL[cl] === 'V' ? 'dvar' : 'dfix'] += v;
+    else if (s === 'cmv') { if (!estoque || !Object.values(CONTA_T).includes(c.id)) o.cmv += v; }
+    else if (s === 'perdas') o.cmv += v;
+    else if (s === 'desp_op') o[cl === 'variavel' ? 'dvar' : cl === 'fixavar' ? 'dfv' : 'dfix'] += v;
+    else if (s === 'fin_desp' || s === 'ir') o.fin += v;
+    else if (s === 'fin_rec') o.fin -= v; }));
+  if (estoque) TIPOS_CMV.forEach(t => o.cmv += cmvMes(ano, i, t).cmv);
+  o.ded += val('_descConcedido'); o.fin += val('_juros') - val('_jurosRec') - val('_descObtido');
+  o.rec = o.alim + o.beb + o.serv + o.outras; return o; }
+/* média mensal do período: {n, meses, sem (meses com despesa e sem receita), ...valores} ou null */
+function simBase(){
+  const m = valoresDRE(SIMF.ano), [a, b] = faixa(SIMF.per), ms = []; let sem = [];
+  for (let i = a; i <= b; i++) { const o = simMes(m, SIMF.ano, i); if (o.rec > 0) ms.push(Object.assign(o, {i})); else if (o.cmv || o.dvar || o.dfv || o.dfix) sem.push(i); }
+  if (!ms.length) return null; const t = {n:ms.length, meses:ms.map(x => x.i), sem, semCusto:ms.filter(x => !x.cmv).map(x => x.i), semTaxa:ms.filter(x => !x.ded).map(x => x.i), semDesp:ms.filter(x => !x.dvar && !x.dfv && !x.dfix).map(x => x.i)};
+  Object.keys(ms[0]).filter(k => k !== 'i').forEach(k => t[k] = ms.reduce((s, x) => s + x[k], 0) / ms.length); return t; }
+/* preço muda só a receita; movimento muda receita, CMV, despesas variáveis e serviço/entrega; impostos e taxas acompanham o faturamento */
+function simCalc(t, z){
+  const p = 1 + z.preco / 100, q = 1 + z.mov / 100, qb = q * (1 + z.beb / 100), vb = t.alim + t.beb;
+  const alim = t.alim * p * q, beb = t.beb * p * qb, rec = alim + beb + t.serv * q + t.outras;
+  /* o CMV da bebida extra entra na proporção média da venda (a DRE não separa o CMV por item) */
+  const cmv = t.cmv * (vb ? (t.alim * q + t.beb * qb) / vb : q) * (1 + z.custo / 100);
+  const ded = Math.max(0, rec * (t.ded / t.rec + z.ded / 100)), dvar = t.dvar * q * (1 + z.dvar / 100), dfv = t.dfv * (1 + z.dfv / 100), dfix = t.dfix * (1 + z.dfix / 100);
+  const mc = rec - ded - cmv - dvar, fixo = dfv + dfix + t.fin;
+  return {rec, ded, cmv, dvar, mc, dfv, dfix, fin:t.fin, ll:mc - fixo, pe:mc > 0 ? Math.max(0, fixo) / (mc / rec) : 0}; }
+const simNomes = l => l.map(i => MESES_L[i].toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' e $1');
+R.simulador = () => {
+  /* abre no último mês fechado que tem receita; depois que a pessoa troca o período, vale a escolha dela */
+  const chave = () => JSON.stringify([SIMF.ano, SIMF.per]);
+  if (SIMF.auto && SIMF.chaveAuto && SIMF.chaveAuto !== chave()) SIMF.auto = false;
+  if (SIMF.auto) { const d = new Date(); let achou = false;
+    for (let k = 1; k <= 12 && !achou; k++) { const x = new Date(d.getFullYear(), d.getMonth() - k, 1); if (simMes(valoresDRE(x.getFullYear()), x.getFullYear(), x.getMonth()).rec > 0) { SIMF.ano = x.getFullYear(); SIMF.per.tipo = 'mes'; SIMF.per.mes = x.getMonth(); achou = true; } }
+    SIMF.chaveAuto = chave(); }
+  const t = simBase(), filtro = `<div class="card pad no-print" style="margin-bottom:14px"><div class="row" style="gap:16px;align-items:flex-end">${pkPeriodo('pkSim', SIMF, {rot:'Partir do resultado de'})}</div></div>`;
+  if (!t) return filtro + `<div class="card"><div class="empty"><b>Não há receita em ${esc(rotuloPer(SIMF.per, SIMF.ano))}</b>Escolha um período com vendas para simular.</div></div>`;
+  const av = []; const h = new Date();
+  if (SIMF.ano === h.getFullYear() && t.meses.includes(h.getMonth())) av.push(`${MESES_L[h.getMonth()]} ainda não terminou, então os valores do mês estão incompletos.`);
+  if (t.semCusto.length) av.push(`Sem CMV em ${simNomes(t.semCusto)}.`);
+  if (t.semTaxa.length) av.push(`Sem impostos e taxas de cartão em ${simNomes(t.semTaxa)}. Lance em Contas a pagar.`);
+  if (t.semDesp.length) av.push(`Sem despesas em ${simNomes(t.semDesp)}.`);
+  if (t.semCusto.length || t.semTaxa.length || t.semDesp.length) av.push('Enquanto faltar custo ou despesa, o lucro aparece maior do que é.');
+  if (t.sem.length) av.push(`${simNomes(t.sem).replace(/^./, c => c.toUpperCase())}: há despesa, mas não há receita. Fora da média.`);
+  return filtro + (av.length ? `<div class="card pad" style="margin-bottom:14px;background:var(--yel-soft);border-color:#F2D27A"><b>Antes de simular</b>${av.map(x => `<div class="small" style="margin-top:4px">${esc(x)}</div>`).join('')}</div>` : '') + `<div class="card pad"><h2 style="font-size:21px">E se mudar o preço, o movimento ou as despesas?</h2>
+    <p class="small muted" style="margin:4px 0 0">Parte ${t.n > 1 ? `da média mensal de ${t.n} meses (${esc(rotuloPer(SIMF.per, SIMF.ano))})` : `do resultado de ${MESES_L[t.meses[0]].toLowerCase()} de ${SIMF.ano}`}, por competência. Nada do que você mexer aqui altera os lançamentos.</p>
+    <div class="simg"><div class="simc">${SIM_CTL.map(([k, n, a, b, st]) => `<label for="sim_${k}"><span>${n}</span><b class="num" id="sim_${k}_t"></b><input type="range" id="sim_${k}" data-sim="${k}" min="${a}" max="${b}" step="${st}" value="${SIM[k]}"></label>`).join('')}
+      <div class="no-print"><button class="btn" data-a="simZero">Voltar ao resultado atual</button></div></div><div id="simR">${simResultado(t)}</div></div></div>`; };
+function simSinal(v, d, u){ return (v > 0 ? '+' : '−') + Math.abs(v).toLocaleString('pt-BR', {minimumFractionDigits:d, maximumFractionDigits:d}) + u; }
+function simRotulos(t){ const x = simCalc(t, SIM), r0 = v => brl(Math.round(v)).replace(/,00$/, ''), dl = k => SIM[k] ? ` (${simSinal(SIM[k], 0, '%')})` : '';
+  const pc = k => SIM[k] ? simSinal(SIM[k], 0, '%') : 'como hoje';
+  return {preco:SIM.preco ? `${pc('preco')} · item de R$ 40 vai a ${brl(40 * (1 + SIM.preco / 100))}` : 'como hoje', mov:pc('mov'), beb:t.beb ? pc('beb') : 'sem venda de bebidas', custo:pc('custo'),
+    ded:n2(x.ded / x.rec * 100) + '% da receita' + (SIM.ded ? ` (${simSinal(SIM.ded, 1, ' ponto(s)')})` : ''), ...Object.fromEntries([['dvar', 'variável'], ['dfv', 'fixa-variável'], ['dfix', 'fixa']].map(([k, n]) => [k, t[k] ? r0(x[k]) + dl(k) : `nenhuma conta ${n} no período`]))}; }
+function simResultado(t){
+  const o = simCalc(t, SIM_ZERO), x = simCalc(t, SIM), d = x.ll - o.ll, i0 = v => Math.round(Math.abs(v)).toLocaleString('pt-BR'), neg = v => Math.round(v) < 0 ? '−' : '';
+  const dif = (v, bom) => Math.abs(v) < .5 ? '<td class="r num muted">0</td>' : `<td class="r num" style="color:var(--${v > 0 === bom ? 'ok' : 'red'});font-weight:600">${v > 0 ? '+' : '−'}${i0(v)}</td>`;
+  const cel = (v, r, b) => `<td class="r num">${b ? '<b>' : ''}${neg(v)}${i0(v)}${b ? '</b>' : ''} <span class="small muted">${n2(v / r * 100)}%</span></td>`;
+  const L = (n, k, bom, tot) => `<tr ${tot ? 'class="simt"' : ''}><td>${n}</td>${cel(o[k], o.rec)}${cel(x[k], x.rec, 1)}${dif(x[k] - o[k], bom)}</tr>`;
+  const pe = v => v ? i0(v) : 'não empata';
+  return `<div class="simhd"><small class="muted" style="font-weight:700">Lucro líquido simulado por mês</small><div class="simll num" style="color:${Math.round(x.ll) < 0 ? 'var(--red)' : 'var(--ink)'}">${neg(x.ll)}R$ ${i0(x.ll)}</div>
+    <div style="font-weight:600;color:${Math.abs(d) < .5 ? 'var(--muted)' : d > 0 ? 'var(--ok)' : 'var(--red)'}">${Math.abs(d) < .5 ? 'Igual ao resultado atual' : `R$ ${i0(d)} ${d > 0 ? 'a mais' : 'a menos'} por mês, ou R$ ${i0(d * 12)} em um ano`}</div></div>
+    <div class="tw mt simtb"><table class="t"><thead><tr><th>Em R$ por mês</th><th class="r">Hoje</th><th class="r">Simulado</th><th class="r">Diferença</th></tr></thead><tbody>${L('Faturamento', 'rec', true)}${L('(−) CMV e perdas', 'cmv', false)}${L('(−) Impostos e taxas de cartão', 'ded', false)}${L('(−) Despesas variáveis', 'dvar', false)}${L('(=) Margem de contribuição', 'mc', true, 1)}${L('(−) Despesas fixas-variáveis', 'dfv', false)}${L('(−) Despesas fixas', 'dfix', false)}${L('(−) Financeiras e IR', 'fin', false)}${L('(=) Lucro líquido', 'll', true, 1)}
+      <tr><td>Faturamento para empatar</td><td class="r num">${pe(o.pe)}</td><td class="r num"><b>${pe(x.pe)}</b></td>${o.pe && x.pe ? dif(x.pe - o.pe, false) : '<td></td>'}</tr></tbody></table></div>`; }
+function simAtualiza(){ const el = $('#simR'); if (!el) return; const t = simBase(); if (!t) return; el.innerHTML = simResultado(t); simPintaRotulos(t); }
+function simPintaRotulos(t){ const r = simRotulos(t); for (const k in r) { const e = $('#sim_' + k + '_t'); if (e) e.textContent = r[k]; const i = $('#sim_' + k); if (i) { i.setAttribute('aria-valuetext', r[k]); i.disabled = k === 'beb' ? !t.beb : ['dvar', 'dfv', 'dfix'].includes(k) && !t[k]; } } }
+document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.sim; if (!k || !(k in SIM)) return; SIM[k] = +e.target.value; simAtualiza(); });
+
 /* ================================ IMPRESSÃO DE RELATÓRIOS ================================ */
-const VIEWS_IMPR = ['ranking','relcompras','inventario','dre','fluxo','pagar','receber','vendas','cmv','fichas','receita','insumos','subprodutos','fornecedores','clientes','plano','produtos','tele','impressoes'];
+const VIEWS_IMPR = ['simulador','ranking','relcompras','inventario','dre','fluxo','pagar','receber','vendas','cmv','fichas','receita','insumos','subprodutos','fornecedores','clientes','plano','produtos','tele','impressoes'];
 function subtituloImpr(){
   const v = V.view;
   if (v === 'dre') return `${DREF.reg === 'caixa' ? 'Regime de caixa' : 'Regime de competência'} · ${rotuloPer(DREF.per, DREF.ano)}`;
@@ -3124,6 +3214,7 @@ function subtituloImpr(){
   if (v === 'vendas') { const de = V.p.de || diaOp(), ate = V.p.ate || de; return de === ate ? dataBR(de) : dataBR(de) + ' a ' + dataBR(ate); }
   if (v === 'ranking') return `${rotuloPer(RKF.per, RKF.ano)} · curva ABC por ${RKF.base === 'mar' ? 'margem bruta' : 'faturamento'}${RKF.cats.length ? ' · ' + RKF.cats.join(', ') : ''}`;
   if (v === 'relcompras') return `${rotuloPer(RCF.per, RCF.ano)}${RCF.cats.length ? ' · ' + RCF.cats.map(nomeConta).join(', ') : ''}${RCF.busca ? ' · busca: ' + RCF.busca : ''}`;
+  if (v === 'simulador') return `Média mensal · ${rotuloPer(SIMF.per, SIMF.ano)}`;
   if (v === 'cmv') return `Meta de CMV ${n2(FIN().metaCMV)}%`;
   return '';
 }
@@ -3216,7 +3307,7 @@ const ACOES = {
   novoProd: () => modalProd(), editCMV: id => modalEditCMV(id), novoPrato: () => modalProd(null, {prato:true}), editProd: id => modalProd(id), importar: () => importar(),
   novoAd: () => modalAd(), editAd: id => modalAd(id),
   teste: async k => { const p = IMPR()[k]; if (!p.ip && NUVEM) return toast('Informe e salve o IP da impressora primeiro', 1); await gravar([job(k, 'teste', 'Teste ' + DESTINOS[k], tkTeste(k, p))], 'Teste enviado para ' + DESTINOS[k]); },
-  imprimir: () => imprimir(),
+  imprimir: () => imprimir(), simZero: () => { Object.assign(SIM, SIM_ZERO); render(); },
   novoUser: () => modalUser(), editUser: id => modalUser(id),
   novoLanc: t => modalLanc(t), editLanc: id => modalLanc(null, id), baixar: id => modalBaixa(id), estornar: id => estornar(id),
   dreTog: k => { if (DREF.abertos[k]) delete DREF.abertos[k]; else DREF.abertos[k] = 1; render(); },
