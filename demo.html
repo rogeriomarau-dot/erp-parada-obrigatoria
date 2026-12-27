@@ -531,7 +531,7 @@ const VIEWS = {
   adicionais:{t:'Adicionais', p:['admin']},
   categorias:{t:'Categorias do cardápio', p:['admin']},
   gruposins:{t:'Grupos de insumos', p:['admin']},
-  pagar:{t:'Contas a pagar', p:['admin']}, receber:{t:'Contas a receber', p:['admin']}, naoop:{t:'Receitas não operacionais', p:['admin']}, dre:{t:'DRE', p:['admin']}, fluxo:{t:'Fluxo de caixa', p:['admin']}, plano:{t:'Plano de contas', p:['admin']}, fornecedores:{t:'Fornecedores', p:['admin']},
+  pagar:{t:'Contas a pagar', p:['admin']}, receber:{t:'Contas a receber', p:['admin']}, dre:{t:'DRE', p:['admin']}, fluxo:{t:'Fluxo de caixa', p:['admin']}, plano:{t:'Plano de contas', p:['admin']}, fornecedores:{t:'Fornecedores', p:['admin']},
   insumos:{t:'Insumos', p:['admin']}, subprodutos:{t:'Subprodutos', p:['admin']}, fichas:{t:'Fichas técnicas', p:['admin']}, cmv:{t:'Cardápio CMV', p:['admin']}, relcompras:{t:'Relatório de compras', p:['admin']}, ranking:{t:'Ranking de rentabilidade · Curva ABC', p:['admin']}, inventario:{t:'Inventário (contagem de estoque)', p:['admin']}, receita:{t:'Ficha técnica', p:['admin']},
   simulador:{t:'Simulador de resultado', p:['admin']},
   config:{t:'Configurações', p:['admin']},
@@ -546,7 +546,7 @@ function desenharMenu(){
   <nav>
     <div class="grp">Vendas</div>${a('mesas','Mesas')}${a('tele','Tele-entrega / Retirada')}${a('vendas','Vendas do período')}${a('impressoes','Impressões')}
     ${pode('clientes') ? `<div class="grp">Cadastros</div>${a('clientes','Clientes')}${a('fornecedores','Fornecedores')}${a('categorias','Categorias')}${a('produtos','Produtos')}${a('adicionais','Adicionais')}` : ''}
-    ${U.perfil === 'admin' ? `<div class="grp">Financeiro</div>${a('dre','DRE')}${a('fluxo','Fluxo de caixa')}${a('pagar','Contas a pagar')}${a('receber','Contas a receber')}${a('naoop','Receitas não operacionais')}${a('plano','Plano de contas')}
+    ${U.perfil === 'admin' ? `<div class="grp">Financeiro</div>${a('dre','DRE')}${a('fluxo','Fluxo de caixa')}${a('pagar','Contas a pagar')}${a('receber','Contas a receber')}${a('plano','Plano de contas')}
     <div class="grp">Fichas técnicas</div>${a('cmv','Cardápio CMV')}${a('fichas','Fichas técnicas')}${a('subprodutos','Subprodutos')}${a('insumos','Insumos')}${a('gruposins','Grupos de insumos')}
     <div class="grp">Compras e estoque</div>${a('inventario','Inventário (contagem)')}${off('Estoque e CMV teórico')}
     <div class="grp">Relatórios gerenciais</div>${a('ranking','Ranking CMV · Curva ABC')}${a('relcompras','Relatório de compras')}${a('simulador','Simulador de resultado')}` : ''}
@@ -1413,26 +1413,30 @@ function comContasDif(G, usadas){
     if (!g) { g = {id:'g' + k, secao:d.secao, nome:SECOES[d.secao].nome, contas:[]}; const o = ORDEM_SEC.indexOf(d.secao); const i = G.findIndex(x => ORDEM_SEC.indexOf(x.secao) > o); G.splice(i < 0 ? G.length : i, 0, g); }
     g.contas.push(Object.assign({id:k, nome:d.nome, ativo:true, dif:k}, d.cls ? {cls:d.cls} : {})); });
   return G; }
-/* bloco não operacional: o que entra (aporte de sócios) fica no grupo "Receitas não operacionais" (marca `ent`), separado das saídas */
+/* bloco não operacional: o que entra (aporte de sócios) fica no grupo "Receitas não operacionais" (marca `ent`), separado das saídas.
+   O grupo existe sempre, para o aporte poder ser lançado em Contas a receber; se o plano não tiver a conta, ela é criada nele. */
+const RX_ENTRADA = /\baportes?\b|\bcapital\b|\bentradas?\b|\breceitas?\b|recebid|recebimento/;
 function comReceitasNaoOp(G){
   const gs = G.filter(g => g.secao === 'nao_op'); if (gs.some(g => g.ent)) return G;
-  const soltas = gs.flatMap(g => g.contas.filter(c => c.ent)); if (!soltas.length) return G;
   let gr = gs.find(g => /^(receitas|entradas) nao operacionais$/.test(semAcento(g.nome).trim()));
-  if (!gr) { gr = {id:'g_rno', secao:'nao_op', nome:'Receitas não operacionais', contas:[]}; G.splice(G.indexOf(gs[0]), 0, gr); }
-  gs.filter(g => g !== gr).forEach(g => { const n = g.contas.length; g.contas = g.contas.filter(c => !c.ent); if (n && !g.contas.length) G.splice(G.indexOf(g), 1);
-    else if (semAcento(g.nome) === semAcento(SECOES.nao_op.nome)) g.nome = 'Saídas não operacionais'; });
-  gr.ent = true; soltas.filter(c => !gr.contas.includes(c)).forEach(c => gr.contas.push(c)); return G; }
+  if (!gr) { gr = {id:'g_rno', secao:'nao_op', nome:'Receitas não operacionais', contas:[]}; const o = ORDEM_SEC.indexOf('nao_op'); const i = gs.length ? G.indexOf(gs[0]) : G.findIndex(x => ORDEM_SEC.indexOf(x.secao) > o); G.splice(i < 0 ? G.length : i, 0, gr); }
+  gr.ent = true;
+  gs.filter(g => g !== gr).forEach(g => { const soltas = g.contas.filter(c => c.ent === true || (c.ent == null && RX_ENTRADA.test(semAcento(c.nome)))); if (!soltas.length) return;
+    gr.contas.push(...soltas.map(c => Object.assign({}, c, {ent:true}))); g.contas = g.contas.filter(c => !soltas.includes(c));
+    if (!g.contas.length) G.splice(G.indexOf(g), 1); else if (semAcento(g.nome) === semAcento(SECOES.nao_op.nome)) g.nome = 'Saídas não operacionais'; });
+  if (!gr.contas.length) gr.contas.push({id:'r_aporte', nome:'Aporte de sócios', ativo:true, ent:true});
+  return G; }
 let _plOrd = null, _plRef = null, _plLanc = null;
 const PLANO = () => { const base = (S.plano && Array.isArray(S.plano.grupos)) ? S.plano.grupos : 'padrao';
   if (_plRef !== base || _plLanc !== S.lancamentos || !_plOrd) { _plRef = base; _plLanc = S.lancamentos;
-    _plOrd = comContasDif(comReceitasNaoOp((base === 'padrao' ? planoPadrao() : base).map(g => Object.assign({}, g, {contas:(g.contas || []).map(c => g.secao === 'nao_op' && c.ent == null && /^aportes?\b/.test(semAcento(c.nome)) ? Object.assign({}, c, {ent:true}) : c)}))), new Set(S.lancamentos.map(difLanc)));
+    _plOrd = comContasDif(comReceitasNaoOp((base === 'padrao' ? planoPadrao() : base).map(g => Object.assign({}, g, {contas:[...(g.contas || [])]}))), new Set(S.lancamentos.map(difLanc)));
     _plOrd.forEach(g => g.contas.sort(ordAlfa)); } return _plOrd; };
 let _pidx = null, _pidxRef = null;
 function PIDX(){ const g = PLANO(); if (_pidxRef === g && _pidx) return _pidx; const m = {}; g.forEach(gr => gr.contas.forEach(c => m[c.id] = {c, g:gr, secao:gr.secao})); _pidx = m; _pidxRef = g; return m; }
 const nomeConta = id => (PIDX()[id] || {}).c?.nome || '(conta removida)';
-/* receitas não operacionais somam no resultado; as outras contas do bloco diminuem. São lançadas em tela própria, fora do contas a receber */
+/* receitas não operacionais somam no resultado e são lançadas em Contas a receber; as outras contas do bloco diminuem */
 const contaEntrada = id => { const x = PIDX()[id]; return !!x && x.secao === 'nao_op' && (x.c.ent === true || x.g.ent === true); };
-const natConta = id => contaEntrada(id) ? 'N' : (SECOES[(PIDX()[id] || {}).secao] || {}).nat;
+const natConta = id => contaEntrada(id) ? 'R' : (SECOES[(PIDX()[id] || {}).secao] || {}).nat;
 const contaDif = k => { for (const g of PLANO()) for (const c of g.contas) if (c.dif === k) return c.id; return k; };
 const secaoConta = id => (PIDX()[id] || {}).secao;
 const formaKey = f => semAcento(f).replace(/[^a-z0-9]/g, '');
@@ -1584,7 +1588,7 @@ function filtroLanc(tipo, semSit){
   const entre = d => (d || '') >= ini && (d || '') <= fim; const dBase = x => F.base === 'comp' ? x.competencia : x.vencimento;
   const COND = {abertos:x => x.status !== 'pago' && (x.vencimento || '') <= fim, avencer:x => x.status !== 'pago' && (x.vencimento || '') >= hj && entre(dBase(x)), hoje:x => x.status !== 'pago' && x.vencimento === hj,
     vencidos:x => stLanc(x) === 'vencido' && (x.vencimento || '') <= fim, pagos:x => x.status === 'pago' && entre(x.pagoEm), todos:x => entre(dBase(x)) || (x.status === 'pago' && entre(x.pagoEm))};
-  let l = S.lancamentos.filter(x => x.tipo === tipo && !contaEntrada(x.conta));
+  let l = S.lancamentos.filter(x => x.tipo === tipo);
   if (!semSit) l = l.filter(COND[F.sit] || COND.abertos);
   if (F.vDe) l = l.filter(x => (x.vencimento || '') >= F.vDe); if (F.vAte) l = l.filter(x => (x.vencimento || '') <= F.vAte);
   if (F.pessoas.length) l = l.filter(x => F.pessoas.includes(x.pessoa || '(sem nome)'));
@@ -1598,7 +1602,7 @@ const OPC_ST = P => [['abertos', P ? 'Em aberto (até o fim do período)' : 'A r
 function telaLanc(tipo){
   const P = tipo === 'P'; const p = V.p; const F = LFILT[tipo];
   const doTipo = S.lancamentos.filter(x => x.tipo === tipo); const optF = [...new Set([...(P ? FORMAS_PAG : FORMAS), ...doTipo.map(x => x.forma || '(sem forma)')])].sort((a, c) => a.localeCompare(c, 'pt-BR')).map(v => [v, v]);
-  const optC = [...(P ? [] : [['_venda', 'Vendas (fechamento do caixa)']]), ...PLANO().flatMap(g => g.contas.filter(c => natConta(c.id) === (P ? 'P' : 'R')).map(c => [c.id, c.nome + ' · ' + g.nome]))].filter((o, i, a) => a.findIndex(k => k[0] === o[0]) === i).sort((a, c) => a[1].localeCompare(c[1], 'pt-BR'));
+  const optC = [...(P ? [] : [['_venda', 'Vendas (fechamento do caixa)']]), ...PLANO().flatMap(g => g.contas.filter(c => natConta(c.id) === (P ? 'P' : 'R') || S.lancamentos.some(l => l.tipo === tipo && l.conta === c.id)).map(c => [c.id, c.nome + ' · ' + g.nome]))].filter((o, i, a) => a.findIndex(k => k[0] === o[0]) === i).sort((a, c) => a[1].localeCompare(c[1], 'pt-BR'));
   if (!F.sit) { F.sit = 'abertos'; F.base = F.base || 'venc'; F.pessoas = F.pessoas || []; }
   const l = filtroLanc(tipo); const COND = l.__cond; const base = filtroLanc(tipo, true);
   const optP = [...new Set([...S.lancamentos.filter(x => x.tipo === tipo).map(x => x.pessoa || '(sem nome)'), ...(P ? S.fornecedores.map(f => f.nome) : [])])].filter(Boolean).sort((a, c) => a.localeCompare(c, 'pt-BR', {sensitivity:'base'})).map(v => [v, v]);
@@ -1607,7 +1611,7 @@ function telaLanc(tipo){
   const lbl = t => `<div class="small muted" style="font-weight:600;margin-bottom:4px">${t}</div>`;
   const tot = r2(l.reduce((s, x) => s + (x.status === 'pago' ? liquidoLanc(x) : (+x.valor || 0)), 0));
   const venc = S.lancamentos.filter(x => x.tipo === tipo && stLanc(x) === 'vencido'); const vt = r2(venc.reduce((s, x) => s + (+x.valor || 0), 0));
-  const hj = S.lancamentos.filter(x => x.tipo === tipo && !contaEntrada(x.conta) && x.status !== 'pago' && x.vencimento === hoje()); const ht = r2(hj.reduce((s, x) => s + (+x.valor || 0), 0));
+  const hj = S.lancamentos.filter(x => x.tipo === tipo && x.status !== 'pago' && x.vencimento === hoje()); const ht = r2(hj.reduce((s, x) => s + (+x.valor || 0), 0));
   const chip = x => { const s = stLanc(x); return s === 'pago' ? `<span class="chip ok">${P ? 'Pago' : 'Recebido'} ${dataBR(x.pagoEm).slice(0, 5)}</span>` : s === 'vencido' ? '<span class="chip err">Vencido</span>' : x.vencimento === hoje() ? '<span class="chip conta">Vence hoje</span>' : '<span class="chip aberta">A vencer</span>'; };
   return `<div class="kpis" style="margin-bottom:14px"><div class="card kpi"><small>Vencidos</small><b class="num" style="color:${vt ? 'var(--red)' : 'inherit'}">${brl(vt)}</b><span class="small muted">${venc.length} lançamento(s)</span></div><div class="card kpi"><small>Vencem hoje</small><b class="num">${brl(ht)}</b><span class="small muted">${hj.length} lançamento(s)</span></div><div class="card kpi"><small>Total da lista</small><b class="num">${brl(tot)}</b><span class="small muted">${l.length} lançamento(s)</span></div></div>
   <div class="card pad no-print" style="margin-bottom:14px">
@@ -1637,7 +1641,7 @@ function telaLanc(tipo){
 R.pagar = () => telaLanc('P');
 R.receber = () => telaLanc('R');
 function optsContas(tipo, sel){
-  return ORDEM_SEC.map(s => PLANO().filter(g => g.secao === s).map(g => ({g, cs:g.contas.filter(c => c.id === sel || (c.ativo !== false && natConta(c.id) === tipo))})).filter(x => x.cs.length).map(({g, cs}) => `<optgroup label="${esc(SECOES[s].nome + ' › ' + g.nome)}">${cs.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.id === 'd_taxas' ? c.nome.replace(/\s*\(automático\)/, '') : c.nome)}</option>`).join('')}</optgroup>`).join('')).join('');
+  return ORDEM_SEC.map(s => PLANO().filter(g => g.secao === s).map(g => ({g, cs:g.contas.filter(c => c.id === sel || (c.ativo !== false && natConta(c.id) === tipo))})).filter(x => x.cs.length).map(({g, cs}) => `<optgroup label="${esc((g.ent ? '' : SECOES[s].nome + ' › ') + g.nome)}">${cs.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.id === 'd_taxas' ? c.nome.replace(/\s*\(automático\)/, '') : c.nome)}</option>`).join('')}</optgroup>`).join('')).join('');
 }
 const optsBancos = sel => FIN().bancos.map(b => `<option value="${b.id}" ${b.id === sel ? 'selected' : ''}>${esc(b.nome)}</option>`).join('');
 /* atalhos de despesas fixas: [rótulo, nome da conta no plano, descrição] */
@@ -1647,28 +1651,6 @@ const contaPorNome = n => { const k = semAcento(n || ''); for (const g of PLANO(
   if (/^embalag/.test(k) && PIDX()['cmv_emb']) return 'cmv_emb';
   const novo = ALIAS_CMV.insumos.includes(k) ? 'insumos' : ALIAS_CMV.bebidas.includes(k) ? 'bebidas' : (k === 'descartaveis' || k === 'gas de cozinha') ? k : '';
   if (novo) for (const g of PLANO()) for (const c of g.contas) if (semAcento(c.nome) === novo && c.ativo !== false) return c.id; return ''; };
-/* ============================== RECEITAS NÃO OPERACIONAIS ============================== */
-/* dinheiro que entrou e não é venda (aporte de sócios): já entra como recebido, na DRE depois do lucro líquido e no fluxo de caixa */
-const naoOpCorrigir = () => S.lancamentos.filter(l => contaEntrada(l.conta) && (l.tipo !== 'R' || l.status !== 'pago'));
-const contasNaoOp = sel => PLANO().filter(g => g.secao === 'nao_op').flatMap(g => g.contas).filter(c => contaEntrada(c.id) && (c.ativo !== false || c.id === sel));
-R.naoop = () => {
-  const l = S.lancamentos.filter(x => contaEntrada(x.conta)).sort((a, b) => (a.competencia || '') < (b.competencia || '') ? 1 : -1); const corr = new Set(naoOpCorrigir().map(x => x.id));
-  return `<div class="sec-h"><h2>Receitas não operacionais</h2><span class="sp"></span><button class="btn pri" data-a="novaNaoOp">+ Nova receita não operacional</button></div>
-  <p class="small muted" style="margin:-4px 0 12px">Dinheiro que entrou e não é venda, como o aporte de sócios. Aparece na DRE depois do lucro líquido, sem aumentar o lucro, e entra no Fluxo de caixa. As contas desta lista ficam no Plano de contas, no grupo Receitas não operacionais.</p>
-  <div class="card tw">${l.length ? `<table class="t"><thead><tr><th>Data</th><th>Descrição</th><th>Conta do plano</th><th>Conta bancária</th><th class="r">Valor</th><th></th></tr></thead><tbody>${l.map(x => `<tr><td class="num">${dataBR(x.pagoEm || x.competencia)}</td><td><b>${esc(x.desc || '')}</b><div class="small muted">${esc(x.pessoa || '')}</div></td><td class="small">${esc(nomeConta(x.conta))}</td><td class="small">${esc(bancoNome(x.contaBanco || 'banco'))}</td><td class="r num"><b>${brl(x.valor)}</b></td><td class="r" style="white-space:nowrap">${corr.has(x.id) ? '<span class="chip err">conferir</span> ' : ''}<button class="btn sm" data-a="editLanc" data-id="${x.id}">Editar</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty"><b>Nenhuma receita não operacional</b>Lance aqui o aporte de sócios.</div>'}</div>`; };
-function modalNaoOp(id){
-  const x = id ? S.lancamentos.find(k => k.id === id) : null; const cs = contasNaoOp(x && x.conta); if (!cs.length) return toast('Crie uma conta no grupo Receitas não operacionais do Plano de contas', 1);
-  abrirModal(`<div class="mh"><h3>${x ? 'Editar receita não operacional' : 'Nova receita não operacional'}</h3><button class="btn sm ghost" data-a="fecharModal">✕</button></div><form id="fNop" data-rid="${x ? x.id : 'nop'}"><div class="mb">
-    <label class="f">Conta do plano de contas *<select name="conta" required>${cs.map(c => `<option value="${c.id}" ${x && x.conta === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
-    <div class="grid2"><label class="f">Valor (R$) *<input name="valor" required inputmode="decimal" autocomplete="off" value="${x ? n2(x.valor) : ''}"></label><label class="f">Data em que entrou *<input name="data" type="date" required value="${x ? x.pagoEm || x.competencia || hoje() : hoje()}"></label></div>
-    <div class="grid2"><label class="f">Quem colocou o dinheiro<input name="pessoa" autocomplete="off" value="${esc(x?.pessoa || '')}" placeholder="Nome do sócio"></label><label class="f">Conta bancária<select name="contaBanco">${optsBancos(x?.contaBanco || 'banco')}</select><span class="small muted" style="font-weight:400">onde entrou o dinheiro</span></label></div>
-    <label class="f">Descrição<input name="desc" value="${esc(x?.desc || '')}" placeholder="Se ficar vazia, usa o nome da conta"></label></div>
-    <div class="mf">${x ? '<button type="button" class="btn danger" id="nopDel">Excluir</button><span class="sp"></span>' : ''}<button type="button" class="btn" data-a="fecharModal">Voltar</button><button class="btn pri">Salvar</button></div></form>`);
-  $('#fNop').onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); const v = r2(num(f.valor)); if (!(v > 0)) return toast('Informe o valor', 1);
-    const data = {tipo:'R', status:'pago', conta:f.conta, valor:v, valorPago:v, taxa:0, taxaReal:0, diferenca:0, competencia:f.data, vencimento:f.data, pagoEm:f.data, contaBanco:f.contaBanco, pessoa:f.pessoa.trim(), desc:f.desc.trim() || nomeConta(f.conta), atualizadoEm:agora(), por:U.nome};
-    fecharModal(); await gravar([x ? {op:'update', col:'lancamentos', id:x.id, data} : {op:'set', col:'lancamentos', id:uid(), data:Object.assign(data, {criadoEm:agora()})}], 'Receita não operacional salva'); };
-  if ($('#nopDel')) $('#nopDel').onclick = async () => { if (!confirm('Excluir este lançamento?')) return; fecharModal(); await gravar([{op:'del', col:'lancamentos', id:x.id}, ...(x.anexoId ? [{op:'del', col:'anexos', id:x.anexoId}] : [])], 'Excluído'); };
-}
 function modalLanc(tipo, id){
   const x = id ? S.lancamentos.find(k => k.id === id) : null; tipo = x ? x.tipo : tipo; const P = tipo === 'P';
   const st = {anexo:null, fornNovo:null, parcs:[]};
@@ -1966,8 +1948,8 @@ R.dre = () => {
     return h; };
   /* valores em contas que não existem no plano: ficam fora da DRE, com aviso para corrigir */
   const fora = Object.keys(m).filter(id => !PIDX()[id] && MS.some(i => m[id][i])); const foraRi = fora.length ? DRE_ROWS.push({label:'Fora do plano de contas', ids:fora}) - 1 : -1;
-  const apP = naoOpCorrigir().filter(l => (l.competencia || '').slice(0, 4) === String(ano) && MS.includes(+l.competencia.slice(5, 7) - 1));
-  const avisoAp = apP.length ? `<div class="card pad no-print" id="avisoAporte" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A"><b>${brl(apP.reduce((t, l) => t + (+l.valor || 0), 0))} em receitas não operacionais precisam de conferência.</b> Foram lançadas em Contas a pagar ou ainda não estão como recebidas. Abra cada uma e clique em Salvar. <button class="btn sm yel" data-a="ir" data-id="naoop" style="margin-left:8px">Conferir</button></div>` : '';
+  const apP = S.lancamentos.filter(l => l.tipo === 'P' && contaEntrada(l.conta) && (d => d && +d.slice(0, 4) === ano && MS.includes(+d.slice(5, 7) - 1))(caixa ? (l.status === 'pago' ? l.pagoEm : '') : l.competencia));
+  const avisoAp = apP.length ? `<div class="card pad no-print" id="avisoAporte" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A"><b>${brl(apP.reduce((t, l) => t + (+l.valor || 0), 0))} de aporte lançado em Contas a pagar.</b> Na DRE já soma, mas no Fluxo de caixa ainda aparece como saída. Exclua esse lançamento e refaça em Contas a receber.</div>` : '';
   const avisoFora = fora.length ? `<div class="card pad no-print" id="avisoForaPlano" style="margin-bottom:12px;background:var(--yel-soft);border-color:#F2D27A"><b>Há ${brl(soma(somaC(fora)))} fora da DRE.</b> São lançamentos em contas que não existem mais no plano de contas. Escolha uma conta do plano para cada um. <button class="btn sm yel" data-a="dreDrill" data-id="${foraRi}:T" style="margin-left:8px">Ver lançamentos</button></div>` : '';
   const head = MS.map(i => `<th class="r">${MESES[i]}</th>${F.av ? '<th class="r">AV%</th>' : ''}${F.ah ? '<th class="r">AH%</th>' : ''}`).join('') + (varios ? '<th class="r">Total</th><th class="r">AV%</th><th class="r">Média/mês</th>' : (F.av ? '' : '<th class="r">% receita</th>'));
   const anos = []; const ys = new Set(S.lancamentos.map(l => +(l.competencia || l.pagoEm || '').slice(0, 4)).filter(Boolean)); anosMais(ys); ys.add(ano); [...ys].sort().forEach(y => anos.push(y));
@@ -3366,7 +3348,7 @@ const ACOES = {
   teste: async k => { const p = IMPR()[k]; if (!p.ip && NUVEM) return toast('Informe e salve o IP da impressora primeiro', 1); await gravar([job(k, 'teste', 'Teste ' + DESTINOS[k], tkTeste(k, p))], 'Teste enviado para ' + DESTINOS[k]); },
   imprimir: () => imprimir(), simZero: () => { Object.assign(SIM, SIM_ZERO); render(); },
   novoUser: () => modalUser(), editUser: id => modalUser(id),
-  novoLanc: t => modalLanc(t), editLanc: id => contaEntrada((S.lancamentos.find(l => l.id === id) || {}).conta) ? modalNaoOp(id) : modalLanc(null, id), novaNaoOp: () => modalNaoOp(), baixar: id => modalBaixa(id), estornar: id => estornar(id),
+  novoLanc: t => modalLanc(t), editLanc: id => modalLanc(null, id), baixar: id => modalBaixa(id), estornar: id => estornar(id),
   dreTog: k => { if (DREF.abertos[k]) delete DREF.abertos[k]; else DREF.abertos[k] = 1; render(); },
   dreTudo: () => { DREF.abertos = Object.keys(DREF.abertos).length ? {} : Object.fromEntries(ORDEM_SEC.map(s => [s, 1])); render(); },
   fxVis: v => { FXF.vis = v; if (v === 'diario' && FXF.per.tipo === 'mes') FXF.mes = FXF.per.mes; render(); }, fxPer: t => { FXF.per.tipo = t; render(); }, fxPrev: v => { FXF.prev = v === '1'; render(); },
@@ -3382,9 +3364,9 @@ const ACOES = {
   xmlNF: () => { const f = $('#fileXml'); f.value = ''; f.onchange = () => { const fs = [...f.files]; if (!fs.length) return; const prox = () => { const x = fs.shift(); if (x) { importarXML(x); if (fs.length) { const w = setInterval(() => { if (!ND && $('#modal').classList.contains('hide')) { clearInterval(w); prox(); } }, 500); } } }; prox(); }; f.click(); },
   invSalvar: () => salvarInventario(), invDescRasc: () => { if (!INVD) return; invRascApagar(INVD.mes); const m = INVD.mes; INVD = null; V.p.mes = m; render(); toast('Rascunho da contagem descartado'); }, invCopiar: () => copiarUltimaContagem(), invAbrir: m => { V.p.mes = m; INVD = null; render(); window.scrollTo(0, 0); }, invExcluir: m => excluirInventario(m), cmvDet: r => { const [t, i] = r.split(':'); detalheCMV(DREF.ano, +i, t); },
   orgEmb: () => organizarEmbalagens(), reorgPlano: () => reorganizarPlano(), orgRec: () => organizarReceitas(), prodDia: d => produtosDoDia(d), versPlano: () => modalVersoesPlano(), restPlano: i => restaurarPlano(i),
-  delConta: id => { const c = PIDX()[id]; if (!c) return; if (CONTAS_REC_VENDA.includes(id)) return toast('Esta conta recebe as vendas do Saipos e do ERP e não pode ser excluída.', 1); const n = usoConta(id); if (n) return toast(`Esta conta tem ${n} lançamento(s). Use Desativar para manter o histórico.`, 1);
+  delConta: id => { const c = PIDX()[id]; if (!c) return; if (c.g.ent && c.g.contas.length === 1) return toast('É a única conta de receitas não operacionais. Use Desativar.', 1); if (CONTAS_REC_VENDA.includes(id)) return toast('Esta conta recebe as vendas do Saipos e do ERP e não pode ser excluída.', 1); const n = usoConta(id); if (n) return toast(`Esta conta tem ${n} lançamento(s). Use Desativar para manter o histórico.`, 1);
     if (confirm(`Excluir a conta "${c.c.nome}"? Ela não tem lançamentos.`)) salvarPlano(g => g.forEach(x => x.contas = x.contas.filter(k => k.id !== id)), 'Conta excluída'); },
-  delGrupo: id => { const g0 = PLANO().find(g => g.id === id); if (!g0) return; const n = g0.contas.reduce((t, c) => t + usoConta(c.id), 0); if (n || grupoPreso(g0)) return toast('As contas deste grupo têm lançamentos. Desative as contas para manter o histórico.', 1); const so = PLANO().filter(g => g.secao === g0.secao).length === 1 && !['receita', 'deducoes', 'cmv', 'desp_op'].includes(g0.secao);
+  delGrupo: id => { const g0 = PLANO().find(g => g.id === id); if (!g0) return; if (g0.ent && g0.secao === 'nao_op') return toast('Este grupo recebe o aporte de sócios e não pode ser excluído.', 1); const n = g0.contas.reduce((t, c) => t + usoConta(c.id), 0); if (n || grupoPreso(g0)) return toast('As contas deste grupo têm lançamentos. Desative as contas para manter o histórico.', 1); const so = PLANO().filter(g => g.secao === g0.secao).length === 1 && !['receita', 'deducoes', 'cmv', 'desp_op'].includes(g0.secao);
     if (confirm(`Excluir o grupo "${g0.nome}"${g0.contas.length ? ` e suas ${g0.contas.length} conta(s) (${g0.contas.map(c => c.nome).join(', ')})` : ''}?${so ? `\n\nÉ o último grupo do bloco ${SECOES[g0.secao].nome}: o bloco deixa de aparecer na DRE.` : ''}`)) salvarPlano(g => { const i = g.findIndex(x => x.id === id); if (i >= 0) g.splice(i, 1); }, 'Grupo excluído'); },
   togConta: id => CONTAS_REC_VENDA.includes(id) && (PIDX()[id] || {c:{}}).c.ativo !== false ? toast('Esta conta recebe as vendas do Saipos e do ERP e não pode ser desativada.', 1) : salvarPlano(g => g.forEach(x => x.contas.forEach(c => { if (c.id === id) c.ativo = c.ativo === false; })), 'Conta atualizada'),
   restaurar: () => { const f = $('#fileBk'); if (f) { f.value = ''; f.onchange = () => f.files[0] && restaurarBackup(f.files[0]); f.click(); } },
